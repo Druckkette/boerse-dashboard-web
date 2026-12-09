@@ -17,7 +17,7 @@
     "@tanstack/react-virtual": "3.14.2",
     "clsx": "^2.1.1",
     "lucide-react": "1.17.0",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "tailwindcss": "4.3.0"
@@ -29,7 +29,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "eslint": "^9.0.0",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "typescript": "6.0.3"
   },
   "overrides": {
@@ -37,7 +37,7 @@
       "fast-glob": "npm:tinyglobby@0.2.17"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.12"
     },
     "postcss": "8.5.28",
     "sharp": "0.35.5"
