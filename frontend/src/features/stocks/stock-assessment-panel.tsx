@@ -1,4 +1,7 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+import { findExplanation } from "@/lib/glossary/index";
+import { AssessmentReason } from "./assessment-reason";
 import { ProductDetails } from "@/components/ui/product-details";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
@@ -128,7 +131,7 @@ function AssessmentContent({ assessment, mode }: { assessment: StockAssessment; 
       )}
 
       <div className="grid gap-3 xl:grid-cols-2">
-        <ReasonList title="Treiber" tone="good" items={assessment.drivers} empty="Noch keine starken Treiber." />
+        <ReasonList title="Positive Signale (Treiber)" tone="good" items={assessment.drivers} empty="Noch keine starken Treiber." />
         <ReasonList title="Warnungen" tone="warning" items={assessment.warnings} empty="Keine harten Warnungen." />
       </div>
       </> : null}
@@ -361,31 +364,28 @@ function ReasonList({
   items: string[];
   empty: string;
 }) {
+  const positive = tone === "good";
+  const Icon = positive ? CheckCircle2 : AlertTriangle;
+
   return (
-    <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.045)]">
-      <div className="mb-2.5 flex items-center justify-between">
-        <h3 className="text-base font-semibold text-[#172033]">{title}</h3>
+    <section aria-label={title} className="min-w-0 rounded-[14px] border border-[#e3e8ef] bg-white px-3 sm:px-4">
+      <div className="flex items-center justify-between gap-2 py-2">
+        <h3 className="text-base font-semibold text-[#172033]"><GlossaryLabel text={title} explanation={findExplanation(positive ? "Treiber" : title)?.description} /></h3>
         <StatusChip tone={tone}>{items.length}</StatusChip>
       </div>
       {items.length === 0 ? (
-        <div className="text-sm text-[#687386]">{empty}</div>
+        <p className="border-t border-[#e3e8ef] py-3 text-sm text-[#687386]">{empty}</p>
       ) : (
-        <div className="space-y-1.5">
-          {items.map((item) => (
-            <div key={item} className={`flex gap-3 rounded-xl border p-4 text-sm ${tone === "good" ? "border-[#cfe7dc] bg-[#f4faf7]" : "border-[#efdba8] bg-[#fffbf0]"}`}>
-              {tone === "good" ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#138a57]" />
-              ) : (
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[#b7791f]" />
-              )}
-              <div className="min-w-0 flex-1">
-                {item.includes(": ") ? <><p className="mb-2 font-semibold leading-6 text-[#172033]">{assessmentDisplayText(item.slice(0, item.indexOf(": ")))}</p><MetricDetail text={item.slice(item.indexOf(": ") + 2)} /></> : <MetricDetail text={item} />}
-              </div>
-            </div>
+        <ul className="divide-y divide-[#e3e8ef] border-t border-[#e3e8ef]">
+          {items.map((item, index) => (
+            <li key={index} className="flex items-center gap-2 py-2 text-sm">
+              <Icon aria-hidden="true" className={`size-4 shrink-0 ${positive ? "text-[#138a57]" : "text-[#b7791f]"}`} />
+              <AssessmentReason text={item} />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+    </section>
   );
 }
 

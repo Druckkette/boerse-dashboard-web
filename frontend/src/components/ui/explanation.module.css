@@ -1,0 +1,9 @@
+.help { display: inline; font: inherit; letter-spacing: inherit; text-transform: none; }
+.term, .icon { font: inherit; color: inherit; cursor: help; background: transparent; border: 0; }
+.help .term { display: inline; padding: 0; min-height: 0; min-width: 0; text-decoration-line: underline; text-decoration-style: dashed; text-decoration-color: currentColor; text-underline-offset: .22em; text-decoration-thickness: 1px; }
+.help .icon { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 28px; height: 28px; margin-inline-start: 2px; padding: 4px; border-radius: 50%; color: var(--teal, #0f766e); }
+.term:focus-visible, .icon:focus-visible { outline: 2px solid #0f766e; outline-offset: 3px; border-radius: 3px; }
+.icon:hover, .icon[aria-expanded="true"] { background: #e8f4f2; }
+.popup { position: fixed; z-index: 10000; visibility: hidden; display: grid; gap: 7px; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 420px); overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; border: 1px solid #ccd9de; border-radius: 12px; background: #fff; color: #27364a; box-shadow: 0 8px 32px rgb(15 23 42 / 20%); font: 400 14px/1.55 Arial, sans-serif; letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.popup strong { font-weight: 700; color: #172033; }
+@media (pointer: coarse) { .help .icon { width: 44px; height: 44px; } .help .term { padding-block: 4px; } }

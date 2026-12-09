@@ -1,0 +1,1976 @@
+[
+  {
+    "id": "begriff-1",
+    "label": "RS – Relative Stärke",
+    "description": "Vergleicht die Kursentwicklung einer Aktie mit dem Markt oder einem Vergleichswert. Ein höherer Wert bedeutet relative Führungsstärke, nicht automatisch eine positive Rendite.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-2",
+    "label": "RS-Rating",
+    "description": "Rangwert der relativen Stärke von 1 bis 99. 99 bedeutet stärker als ungefähr 99 % der verglichenen Aktien im betrachteten Universum. Es ist kein Kursziel und keine Schulnote.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-3",
+    "label": "Group RS",
+    "description": "Relative Stärke einer Branche beziehungsweise Industry Group gegenüber anderen Gruppen. Der Wert hilft, führende und zurückfallende Gruppen zu erkennen.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-4",
+    "label": "SMA – einfacher gleitender Durchschnitt",
+    "description": "Durchschnitt der Schlusskurse über die angegebene Zahl von Handelstagen. 50-SMA und 200-SMA zeigen mittlere beziehungsweise langfristige Trendbereiche.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-5",
+    "label": "EMA – exponentieller gleitender Durchschnitt",
+    "description": "Gleitender Kursdurchschnitt, der jüngere Schlusskurse stärker gewichtet. Die 21-EMA reagiert daher schneller als ein gleich langer einfacher Durchschnitt.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-6",
+    "label": "MA / MA-Ordnung",
+    "description": "MA heißt gleitender Durchschnitt. Die MA-Ordnung beschreibt die Lage der Durchschnitte zueinander, zum Beispiel 21-EMA über 50-SMA über 200-SMA. Sie ist ein Trendhinweis.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-7",
+    "label": "ATR – Average True Range",
+    "description": "Schätzt die typische tägliche Kursschwankung einschließlich Kurslücken. ATR % setzt diese Schwankung ins Verhältnis zum Aktienkurs. Ein hoher Wert bedeutet größere Schwankungen, nicht automatisch höheres Verlustrisiko für jede Anlage.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-8",
+    "label": "EPS – Gewinn je Aktie",
+    "description": "Unternehmensgewinn, geteilt durch die Zahl der Aktien. Die angezeigte Veränderung vergleicht den Gewinn je Aktie mit dem entsprechenden Vorjahreszeitraum.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-9",
+    "label": "YoY – Year over Year",
+    "description": "Veränderung gegenüber dem gleichen Zeitraum des Vorjahres. „EPS YoY“ vergleicht den Gewinn je Aktie, „Umsatz YoY“ den Umsatz.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-10",
+    "label": "ROE – Eigenkapitalrendite",
+    "description": "Jahresgewinn im Verhältnis zum bilanziellen Eigenkapital. Die Kennzahl zeigt, wie effizient ein Unternehmen sein Eigenkapital eingesetzt hat; Branchen und Verschuldung beeinflussen den Vergleich.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-11",
+    "label": "Beta",
+    "description": "Misst die historische Empfindlichkeit der Aktienrendite gegenüber Bewegungen des Vergleichsmarkts. Beta 1,5 bedeutet im statistischen Modell etwa 1,5 % Aktienbewegung je 1 % Marktbewegung. Es misst weder die gesamte Schwankung noch den maximalen Verlust; der tatsächliche Tagesverlauf kann stark abweichen.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-12",
+    "label": "VIX",
+    "description": "Aus Preisen von S&P-500-Optionen abgeleitete Erwartung der Marktschwankung für ungefähr die nächsten 30 Tage. Ein hoher Wert signalisiert mehr erwartete Unsicherheit, nicht die Richtung des Marktes.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-13",
+    "label": "VXX",
+    "description": "Börsengehandeltes Produkt mit Bezug zu kurzfristigen VIX-Futures. Sein Kurs kann von der VIX-Bewegung abweichen und über längere Zeit an Wert verlieren. Es ist kein direkter VIX-Ersatz.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-14",
+    "label": "FTD – Follow-Through Day / Startschuss",
+    "description": "Kräftiger Aufwärtstag nach einem begonnenen Rallyversuch, der als frühes Bestätigungssignal gilt. Die genaue Erkennung folgt der im Dashboard gewählten Regelvariante und ist keine vollständige Wiedergabe eines externen Signals.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-15",
+    "label": "IBD",
+    "description": "Investor’s Business Daily, ein Anbieter von Börsenanalysen und Marktregeln. Die Dashboard-Variante „IBD“ orientiert sich an ausgewählten IBD-Konzepten, bildet den proprietären Market Pulse aber nicht vollständig nach.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-16",
+    "label": "Distributionstag",
+    "description": "In dieser Marktanalyse ein Rückgangstag, der nach der aktiven Dashboard-Regel als Hinweis auf Verkaufsdruck gezählt wird. Definition und Zählfenster hängen von der gewählten Regelvariante ab.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-17",
+    "label": "A/D – Advance/Decline",
+    "description": "Kürzel für steigende gegenüber fallenden Aktien. Je nach Anzeige meint A/D deren Anzahl, Verhältnis, Nettodifferenz oder eine daraus berechnete Zeitreihe. A/D-Linie und A/D-Momentum zeigen, ob viele Aktien eine Marktbewegung mittragen.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-18",
+    "label": "Advancer / Decliner",
+    "description": "Aktie, die an diesem Handelstag gestiegen / gefallen ist. Die Zahl der Advancer und Decliner beschreibt die Marktbreite.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-19",
+    "label": "NH/NL – New Highs / New Lows",
+    "description": "Neue Hochs und neue Tiefs im festgelegten Rückblick. Ein Übergewicht neuer Hochs deutet auf mehr Aktien mit positivem Trend, ein Übergewicht neuer Tiefs auf mehr Schwäche hin.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-20",
+    "label": "SPY",
+    "description": "Börsengehandelter Fonds, der den S&P 500 abbildet. Im Dashboard dient er an einigen Stellen als Vergleichsmaßstab für die relative Aktien- oder Depotentwicklung.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-21",
+    "label": "RSP",
+    "description": "Gleichgewichteter S&P-500-Fonds: Die Aktien haben ungefähr gleiches Gewicht. Sein Vergleich mit SPY hilft zu erkennen, ob auch durchschnittliche S&P-500-Aktien teilnehmen oder nur die größten Unternehmen den Index tragen.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-22",
+    "label": "QQEW",
+    "description": "Gleichgewichtete Nasdaq-100-Variante. Sie hilft einzuschätzen, ob die Marktbewegung im Nasdaq-100 über wenige große Titel hinausgeht.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-23",
+    "label": "EW – Equal Weight / gleichgewichtet",
+    "description": "Bei einer gleichgewichteten Berechnung erhalten die enthaltenen Aktien ungefähr dasselbe Gewicht, statt nach ihrer Börsengröße gewichtet zu werden.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-24",
+    "label": "ETF – börsengehandelter Fonds",
+    "description": "Fonds, dessen Anteile an der Börse gehandelt werden. Ein ETF kann einen Index oder eine andere Anlagestrategie abbilden; Kosten und Abweichungen zum Index sind möglich.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-25",
+    "label": "HT – Handelstage",
+    "description": "Zahl der Börsentage, nicht der Kalendertage. Bei einem Earnings-Termin zeigt „HT“ die verbleibenden Handelstage bis zum erwarteten Termin.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-26",
+    "label": "BMO / AMC",
+    "description": "BMO bedeutet Veröffentlichung vor dem US-Handelsbeginn, AMC nach dem US-Handelsschluss. Der genaue Zeitpunkt kann je nach Unternehmen und Quelle noch unbestätigt sein.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-27",
+    "label": "13F",
+    "description": "Quartalsbericht bestimmter großer US-Investmentmanager über ausgewählte Wertpapierbestände. Er wird verzögert veröffentlicht und zeigt keine vollständigen oder aktuellen Positionen.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-28",
+    "label": "CUSIP",
+    "description": "US-amerikanische Kennnummer zur Identifikation eines Wertpapiers. Sie wird beim Abgleich institutioneller Meldungen mit Aktien verwendet.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-29",
+    "label": "ISIN",
+    "description": "Internationale Wertpapierkennnummer zur eindeutigen Zuordnung eines Wertpapiers. Sie unterscheidet sich vom Börsenkürzel (Ticker).",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-30",
+    "label": "TWR – zeitgewichtete Rendite",
+    "description": "Rendite des Depots, bei der Ein- und Auszahlungen rechnerisch herausgerechnet werden. Sie eignet sich zum Vergleich der Anlageleistung unabhängig davon, wann Geld eingezahlt wurde.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-31",
+    "label": "XIRR – persönliche, annualisierte Rendite",
+    "description": "Rendite, die Betrag und Zeitpunkt deiner Ein- und Auszahlungen berücksichtigt und auf ein Jahr hochrechnet. Bei kurzen Zeiträumen kann sie stark schwanken.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-32",
+    "label": "Drawdown",
+    "description": "Rückgang des Depot- oder Kurswerts von einem vorherigen Hoch bis zu einem späteren Tief. Ein beobachteter Drawdown kann wegen fehlender Tagesbewertungen kleiner sein als der tatsächliche Rückgang.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-33",
+    "label": "Cashflow",
+    "description": "Geldbewegung. Für die Depotperformance sind externe Cashflows Ein- und Auszahlungen von außerhalb des Depots; Käufe und Verkäufe innerhalb des Depots verändern dagegen die Zusammensetzung.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-34",
+    "label": "Ticker",
+    "description": "Börsenkürzel eines Wertpapiers, zum Beispiel AAPL. Ein Ticker ist nur zusammen mit Börse oder Datenanbieter eindeutig; dieselbe Aktie kann mehrere Handelskürzel haben.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-35",
+    "label": "Industry Group",
+    "description": "Branchengruppe, in der ähnliche Unternehmen zusammengefasst werden. Ihre Rangliste vergleicht die relative Stärke dieser Gruppen.",
+    "category": "Abkürzungen und Fachbegriffe"
+  },
+  {
+    "id": "begriff-36",
+    "label": "Indexkurs / Tagesänderung",
+    "description": "Aktueller beziehungsweise letzter bestätigter Stand des Index und seine prozentuale Veränderung zum vorherigen Schlusskurs. Ein Intraday-Wert ist vorläufig; die Marktampel verwendet bestätigte Schlusskurse.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-37",
+    "label": "Marktphase / Trendwende-Ampel",
+    "description": "Fasst die nach der ausgewählten Dashboard-Regel bestätigte Marktphase zusammen. Die Farbe beschreibt die Regelklassifikation, keine sichere Prognose. Die IBD-nahe Variante ist eine eigene Umsetzung und kein offizieller IBD Market Pulse.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-38",
+    "label": "Powertrend",
+    "description": "Eigenständiger Trendstatus: Der Start verlangt zehn Tagestiefs über der 21-EMA, fünf Tage mit 21-EMA über 50-SMA, eine steigende 50-SMA und einen nicht negativen Tag. Der Status kann später unter Druck geraten; formal endet er bei 21-EMA unter 50-SMA.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-39",
+    "label": "Marktbreite: Aktien über 50-SMA",
+    "description": "Anteil der am Stichtag für die 50-SMA bewertbaren Aktien, deren Schlusskurs über dem eigenen 50-Tage-Durchschnitt liegt. Der Nenner enthält nur Aktien mit genügend Historie; Datenabdeckung und Universum beeinflussen die Aussage.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-40",
+    "label": "Aktien über 200-SMA",
+    "description": "Anteil der am Stichtag für die 200-SMA bewertbaren Aktien über ihrem 200-Tage-Durchschnitt. Der Nenner ist die Zahl der Aktien mit ausreichender Historie, nicht automatisch das gesamte angefragte Universum.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-41",
+    "label": "Kontextscore (0–100)",
+    "description": "Ergänzende Einordnung aus mehreren gewichteten Kriterien. Unter 40 gilt als schwach, 40 bis unter 65 als gemischt, ab 65 als konstruktiv. Fehlende Daten können die Abdeckung verringern; der Score ändert die Marktampel nicht.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-42",
+    "label": "Kriteriumsgewicht / Abdeckung",
+    "description": "Das Gewicht zeigt, wie stark ein Kriterium in den Unterscore eingeht. Die Abdeckung zeigt, welcher Anteil der vorgesehenen Beiträge tatsächlich bewertet werden konnte. Fehlende Werte sind kein negatives Signal.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-43",
+    "label": "Ankertag",
+    "description": "Handelstag, an dem der aktuelle Rallyversuch im Dashboard verankert wurde. Von ihm aus werden Rallytage gezählt.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-44",
+    "label": "Rallytag",
+    "description": "Handelstag seit dem Start eines Rallyversuchs. Die Zählung unterstützt die Regelprüfung; sie sagt allein nichts über die Qualität oder Dauer der Erholung aus.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-45",
+    "label": "Bodenmarke",
+    "description": "Tiefstkurs, der für den laufenden Rallyversuch als wichtige Grenze gespeichert ist. Ein Schluss darunter kann den Versuch nach der aktiven Regel beenden.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-46",
+    "label": "FTD-/Startschuss-Tief",
+    "description": "Tagestief des erkannten Startschuss-Tages. Die Marktanalyse verfolgt, ob dieses Niveau nach der aktiven Regel unterschritten beziehungsweise negiert wird.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-47",
+    "label": "Distributionstage (z. B. 25T)",
+    "description": "Anzahl der nach der aktiven Marktregel gezählten Distributionstage im rollierenden Fenster. „25T“ bedeutet 25 Handelstage. Die Zahl ist regelabhängig und nicht mit der offiziellen Einstufung eines anderen Anbieters gleichzusetzen.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-48",
+    "label": "Powertrend: Tagestief über 21-EMA",
+    "description": "Zahl aufeinanderfolgender bestätigter Sitzungen, in denen das Tagestief über der 21-EMA lag. Eine längere Folge zeigt, dass Rücksetzer bisher oberhalb dieses kurzfristigen Durchschnitts blieben.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-49",
+    "label": "Powertrend: 21-EMA über 50-SMA",
+    "description": "Zahl aufeinanderfolgender Sitzungen, in denen der kurzfristigere Durchschnitt über dem mittelfristigen Durchschnitt lag. Das ist ein Trendmerkmal, keine Renditekennzahl.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-50",
+    "label": "RSP / QQEW gegenüber SPY",
+    "description": "RSP bildet den S&P 500 gleichgewichtet ab, QQEW den Nasdaq-100 gleichgewichtet. Ein Vergleich mit SPY zeigt Unterschiede zur Entwicklung des S&P 500. Die separate EW-Breitenphase im Dashboard verwendet die Abstände von RSP und QQEW zum jeweils eigenen Hoch.",
+    "category": "Kennzahlen der Startseite und Marktlage"
+  },
+  {
+    "id": "begriff-51",
+    "label": "Gesamtscore (0–100)",
+    "description": "Gewichtete Zusammenfassung technischer, fundamentaler, Durchschnitts- und Chartkriterien. Höhere Werte bedeuten günstigere Kriterienausprägungen. Verfügbare Daten und effektive Gewichte beeinflussen den Wert; er entspricht keiner Erfolgswahrscheinlichkeit.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-52",
+    "label": "Technical-Score",
+    "description": "Teilbewertung technischer Kriterien wie relativer Führungsstärke, Dynamik, RS-Rating, Hochs und Akkumulation. Details und Gewichtungen findest du in der Kriterienansicht.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-53",
+    "label": "Fundamental-Score",
+    "description": "Teilbewertung verfügbarer Unternehmensdaten, darunter Gewinn- und Umsatzentwicklung sowie Eigenkapitalrendite. Fehlende Daten können die Aussage begrenzen.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-54",
+    "label": "Moving-Average-Score",
+    "description": "Teilbewertung der Lage, Reihenfolge, Beständigkeit und Richtung gleitender Durchschnitte.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-55",
+    "label": "Chart-Score / Chartverhalten",
+    "description": "Teilbewertung gespeicherter Kurs- und Volumensignale sowie des Wochenverlaufs. Einzelne Signale sind Kriterien der Dashboard-Bewertung, keine Vorhersage.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-56",
+    "label": "Qualitätsscore",
+    "description": "Bezeichnung für den Gesamtscore der Aktienbewertung innerhalb der Tagesauswahl. Dieser Qualitätswert wird mit dem Dynamikscore zum Tagesauswahl-Score kombiniert.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-57",
+    "label": "Tagesauswahl-Score",
+    "description": "Sortierwert für die tägliche Auswahl anhand der im Dashboard festgelegten Qualitäts-, Technik- und Marktmerkmale. Rang und Score beziehen sich auf die verfügbare Auswahl, nicht auf alle Aktien weltweit.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-58",
+    "label": "Branchenrang / Group Rank",
+    "description": "Rang einer Industry Group innerhalb der gespeicherten Rangliste. Ein kleinerer Rang steht weiter oben. Der Wert hängt vom erfassten Universum und Datenstand ab.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-59",
+    "label": "Rangänderung 5D / 20D",
+    "description": "Differenz zwischen früherem und aktuellem Branchenrang über fünf beziehungsweise 20 gespeicherte Stände. Ein positiver Wert bedeutet eine Verbesserung, etwa von Rang 12 auf Rang 7: +5. Die Rangnummer selbst wird bei einer Verbesserung kleiner.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-60",
+    "label": "1M / 3M / 6M / 12M",
+    "description": "Kursveränderung über ungefähr einen, drei, sechs beziehungsweise zwölf Monate. Der konkrete Zeitraum folgt der gespeicherten Handelshistorie.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-61",
+    "label": "Kurs über 21-EMA / 50-SMA / 200-SMA",
+    "description": "Zeigt, ob der letzte bewertete Schlusskurs über dem jeweiligen gleitenden Durchschnitt lag. Die Anzeige beschreibt nur die Lage zum Stichtag.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-62",
+    "label": "EPS-Wachstum letzte 3 Quartale",
+    "description": "Veränderung des Gewinns je Aktie in den letzten drei gemeldeten Quartalen gegenüber dem jeweils gleichen Vorjahresquartal.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-63",
+    "label": "EPS-Wachstum letzte 3 Jahre",
+    "description": "Veränderung des jährlichen Gewinns je Aktie gegenüber dem Vorjahr für die angezeigten Jahre. Abweichende Geschäftsjahre und Datenlücken beachten.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-64",
+    "label": "Umsatzwachstum",
+    "description": "Veränderung des Unternehmensumsatzes gegenüber dem entsprechenden Vorjahresquartal oder Vorjahr. Es zeigt Wachstum, sagt allein aber nichts über Gewinn oder Bewertung aus.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-65",
+    "label": "EPS-/Umsatzbeschleunigung",
+    "description": "Zeigt, ob die ausgewiesene Wachstumsrate in den jüngsten Perioden zunimmt. Die Kennzeichnung folgt den vorhandenen Perioden und verfügbaren Unternehmensdaten.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-66",
+    "label": "Earnings in HT",
+    "description": "Erwartete Zahl der Handelstage bis zum nächsten gemeldeten oder geschätzten Quartalstermin. Anbieterangaben können sich ändern; „kein Termin“ ist keine Bestätigung, dass kein Bericht ansteht.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-67",
+    "label": "Datenstand / eingeschränkt / veraltet",
+    "description": "Nennt, auf welchen Stichtag sich eine Bewertung bezieht und ob erwartete Daten fehlen oder älter sind. Bei eingeschränkter Datenbasis die Kennzahl vorsichtig interpretieren.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-68",
+    "label": "CMF – Chaikin Money Flow",
+    "description": "Technischer Indikator, der Kurslage innerhalb der Tageshandelsspanne mit dem Handelsvolumen verbindet. Positive Werte deuten auf stärkeren Kauf-, negative auf stärkeren Verkaufsdruck im betrachteten Zeitraum hin.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-69",
+    "label": "3M / 6M / 12M Return",
+    "description": "Kursrendite der Aktie über drei, sechs beziehungsweise zwölf Monate. „6M vs SPY“ zeigt die Differenz zur Kursrendite des S&P-500-Fonds SPY im gleichen Zeitraum.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-70",
+    "label": "Excess Return / Überrendite",
+    "description": "Rendite einer Aktie oder Branche abzüglich der Rendite des gewählten Vergleichsmaßstabs im gleichen Zeitraum. Ein positiver Wert bedeutet, dass sie den Vergleich übertroffen hat.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-71",
+    "label": "RS-Linie / RS High",
+    "description": "RS-Linie stellt die Kursentwicklung der Aktie relativ zu einem Vergleichswert dar. Ein neues RS-Hoch bedeutet, dass die Aktie relativ zum Vergleich besonders stark ist, auch wenn ihr eigener Kurs nicht zwingend ein neues Hoch erreicht.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-72",
+    "label": "New High / Near High / Off High",
+    "description": "Einordnung, ob die RS-Linie ein neues 52-Wochen-Hoch erreicht, nahe daran liegt oder weiter darunter steht. Das bezieht sich auf relative Stärke, nicht auf den Aktienkurs allein.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-73",
+    "label": "EPS 4Q Summe / Trailing EPS",
+    "description": "Gewinn je Aktie aus den letzten vier gemeldeten Quartalen zusammen. Dieser rückblickende Wert kann von einer Prognose für künftige Gewinne abweichen.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-74",
+    "label": "Gewinnmarge / Profit Margin",
+    "description": "Anteil des Umsatzes, der nach den in der Datenquelle erfassten Aufwendungen als Gewinn verbleibt. Eine höhere Marge bedeutet nicht automatisch höhere Qualität; Branchen sind unterschiedlich.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-75",
+    "label": "Geschäftsjahr / Fiscal Period",
+    "description": "Zeitraum, auf den sich die Unternehmensmeldung bezieht. Geschäftsjahre müssen nicht dem Kalenderjahr entsprechen; der Datenstichtag ist daher wichtig.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-76",
+    "label": "Earnings-Risiko",
+    "description": "Hinweis, dass ein erwarteter Quartalsbericht in zeitlicher Nähe liegt. Kurse können nach der Veröffentlichung stark reagieren; der Kalendertermin kann sich ändern.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-77",
+    "label": "13F-Halter / Holder Count",
+    "description": "Zahl der berichtspflichtigen Institutionen, die eine Aktie in ihren verzögerten 13F-Meldungen halten. Veränderungen spiegeln nur die erfassten Meldungen wider und sind kein vollständiges Bild aller Anleger.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-78",
+    "label": "13F-Marktwert / Aktienzahl",
+    "description": "Summe der gemeldeten Marktwerte beziehungsweise Stückzahlen für die Aktie in der ausgewählten Berichtsperiode. Der Marktwert hängt auch vom Aktienkurs ab; sein Anstieg beweist daher keine Zukäufe. Vorläufige, unvollständige Perioden werden separat angezeigt.",
+    "category": "Aktienbewertung, Recherche und Branchen"
+  },
+  {
+    "id": "begriff-79",
+    "label": "Stop-Abdeckung",
+    "description": "Anteil der offenen Positionen mit hinterlegtem Stopkurs. Ein Stop kann Ausführungslücken und Verluste über dem geplanten Niveau nicht ausschließen.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-80",
+    "label": "Positionen zu prüfen",
+    "description": "Zahl der offenen Positionen, bei denen das Dashboard eine Prüfung markiert hat. Der Hinweis ist keine automatische Verkaufsanweisung.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-81",
+    "label": "Positionsgewicht",
+    "description": "Anteil einer einzelnen Position am aktuellen Gesamtwert des Depots. Ein höheres Gewicht bedeutet stärkeren Einfluss dieser Aktie auf das Depot.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-82",
+    "label": "Gewinn/Verlust zum Vortagsschluss",
+    "description": "Summe der Kursveränderungen der heute offenen Stückzahlen gegenüber dem vorherigen Börsenschluss. Cash, zwischenzeitliche Käufe und Verkäufe sowie historische Wechselkursänderungen sind nicht enthalten. Es ist deshalb kein vollständiges Tagesergebnis des Depots.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-83",
+    "label": "Zeitgewichtete Rendite (TWR)",
+    "description": "Depotentwicklung im Zeitraum ohne Verzerrung durch Ein- und Auszahlungen. Sie misst die Anlageleistung, nicht den persönlichen Geldbetrag, den du verdient hast.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-84",
+    "label": "Persönliche Rendite (XIRR)",
+    "description": "Annualisierte Rendite unter Berücksichtigung deiner Ein- und Auszahlungen und ihrer Zeitpunkte. Bei kurzem Auswertungszeitraum kann die Hochrechnung stark ausschlagen.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-85",
+    "label": "Ergebnis nach externen Cashflows",
+    "description": "Veränderung des Depotwerts im Zeitraum, bereinigt um externe Ein- und Auszahlungen. Erfasste Gebühren und Steuern werden berücksichtigt.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-86",
+    "label": "Einzahlungen minus Auszahlungen",
+    "description": "Saldo deiner externen Geldbewegungen im ausgewählten Zeitraum. Ein positiver Betrag bedeutet, dass mehr eingezahlt als ausgezahlt wurde.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-87",
+    "label": "Vergleichsmaßstab / Benchmark",
+    "description": "Index oder Fonds, mit dem die Depotentwicklung für denselben Zeitraum verglichen wird. Eine ausgewiesene Kursrendite kann Ausschüttungen auslassen.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-88",
+    "label": "Größter Rückgang / Drawdown",
+    "description": "Größter prozentualer Rückgang von einem Depothoch zu einem späteren Tief im gewählten Zeitraum. Bei lückenhaften Bewertungen ist der tatsächlich mögliche Rückgang eventuell größer.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-89",
+    "label": "Stärke nach Kauf",
+    "description": "Kursentwicklung seit dem erfassten Kauf über den angegebenen Zeitraum. Das Dashboard ordnet sie nach seinen Statusregeln ein; Gebühren und Steuern können abweichen.",
+    "category": "Depot- und Risikokennzahlen"
+  },
+  {
+    "id": "begriff-90",
+    "label": "Deemer Ratio",
+    "description": "Verhältnis der Summe steigender Aktien zur Summe fallender Aktien über zehn Handelstage. Im Dashboard dient Advancer/Decliner als Ersatzmaß für Volumenbreite. Ab 1,97 markiert die Regel einen möglichen „Breakaway“-Breitenschub; das ist ein historischer Signalwert, keine Garantie für weitere Kursgewinne.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-91",
+    "label": "Breakaway-Breitenschub",
+    "description": "Sehr kräftiger, breit getragener Aufwärtsimpuls. In dieser Tiefenanalyse wird er angezeigt, wenn die Deemer Ratio mindestens 1,97 erreicht.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-92",
+    "label": "McClellan Oscillator / McClellan",
+    "description": "Differenz zwischen dem 19- und 39-Tage-EMA der bereinigten Nettobreite: 1.000 × (steigende minus fallende Aktien) / (steigende plus fallende Aktien). Über null ist das kurzfristige Breitenmomentum stärker als das längerfristige. Die Zahl ist kein Prozentwert.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-93",
+    "label": "A/D-Linie",
+    "description": "Laufende Summe aus steigenden minus fallenden Aktien. Steigt der Index auf ein neues Hoch, während die A/D-Linie nicht mitzieht, kann das auf eine schmalere Marktteilnahme hindeuten.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-94",
+    "label": "Adv/Decl oder Advancer/Decliner",
+    "description": "Zahl der gestiegenen und gefallenen Aktien im erfassten Universum für den angezeigten Zeitraum. Das Verhältnis zeigt, ob an diesem Tag mehr Aktien stiegen oder fielen.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-95",
+    "label": "A/D-Verhältnis",
+    "description": "Zahl der Advancer geteilt durch die Zahl der Decliner, je nach Anzeige für einen oder mehrere Handelstage. Über 1 bedeutet mehr steigende als fallende Aktien.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-96",
+    "label": "NH/NL Ratio",
+    "description": "Zahl neuer Hochs geteilt durch neue Tiefs im betrachteten Universum. Über 1 gibt es mehr neue Hochs als neue Tiefs. Sind keine neuen Tiefs vorhanden, kann das Verhältnis fehlen oder als Zähler/Nenner erscheinen.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-97",
+    "label": "Neue Hochs / Neue Tiefs (52W Proxy)",
+    "description": "Zahl der Aktien, die im erfassten Zeitraum ein neues Hoch beziehungsweise Tief erreichen. „Proxy“ weist darauf hin, dass die Erkennung aus den verfügbaren Kursdaten abgeleitet ist und nicht zwingend einem externen Anbieter entspricht.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-98",
+    "label": "% > 20-SMA / 50-SMA / 200-SMA",
+    "description": "Anteil der bewertbaren Aktien, deren Schlusskurs über dem jeweiligen Durchschnitt liegt. Die 20-SMA zeigt kurzfristige, die 50-SMA mittelfristige und die 200-SMA langfristige Marktteilnahme. Die Detailanalyse nutzt je nach Zeitraum eigene Einordnungsschwellen.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-99",
+    "label": "Universe / Universum",
+    "description": "Menge der Aktien, die in die jeweilige Marktbreitenberechnung einbezogen werden. Ergebnisse gelten für dieses erfasste Aktienuniversum, nicht automatisch für den gesamten Markt.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-100",
+    "label": "Universe-Abdeckung / Coverage",
+    "description": "Anteil der angeforderten Aktien, für die verwendbare Daten vorliegen. Eine niedrige Abdeckung kann die Aussage der Marktbreitenwerte einschränken.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-101",
+    "label": "50-SMA-Basis / 200-SMA-Basis",
+    "description": "Zahl der Aktien mit ausreichend langer Kurshistorie, um den jeweiligen Durchschnitt zuverlässig zu berechnen. Das ist die mögliche Berechnungsbasis, nicht der Anteil der Aktien über dem Durchschnitt.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-102",
+    "label": "Gültige Titel",
+    "description": "Zahl der Aktien, die für eine bestimmte Kennzahl am Stichtag genügend Daten haben. Sie kann kleiner sein als das geladene Universum.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-103",
+    "label": "Breitenschub in den letzten 20 Tagen",
+    "description": "Hinweis, dass mindestens einmal in den vergangenen 20 Handelstagen die Deemer Ratio über 1,97 lag. Der Hinweis bleibt historisch bestehen, auch wenn der aktuelle Tageswert niedriger ist.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-104",
+    "label": "Index/A-D-Divergenz",
+    "description": "Der Index erreicht oder nähert sich einem vorherigen Hoch, während die A/D-Linie ihr vorheriges Hoch nicht bestätigt. Das kann auf geringere Marktteilnahme hindeuten. Vergleichsfenster und Bestätigungsdauer unterscheiden sich zwischen Tiefenanalyse und Kontextscore.",
+    "category": "Marktbreite und Tiefenanalyse"
+  },
+  {
+    "id": "begriff-105",
+    "label": "Bärische Intraday-Umkehrungen (10T)",
+    "description": "Tage, an denen der Index über dem Vortagsschluss eröffnet und unter seiner Eröffnung schließt. Gezählt wird über zehn Handelstage; ab drei Tagen wird die Marktprüfung aktiv. Der Schluss muss dabei nicht unter dem Vortagsschluss liegen.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-106",
+    "label": "Positive Intraday-Umkehrung",
+    "description": "Ein Tag, an dem der Index unter dem vorherigen Schlusskurs eröffnet und über seinem Eröffnungskurs schließt. Das kann auf zurückkehrende Nachfrage im Tagesverlauf hindeuten.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-107",
+    "label": "Closing Range",
+    "description": "Position des Schlusskurses in der Tageskursspanne: (Schluss − Tief) / (Hoch − Tief). 0 % liegt am Tagestief, 100 % am Tageshoch. Bei identischem Hoch und Tief setzt die Berechnung 50 % an.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-108",
+    "label": "Closing-Range-Häufung / schwache Closing Range",
+    "description": "Anzahl der Schlüsse unterhalb der 25-%-Marke der jeweiligen Tageskursspanne in den letzten fünf Handelstagen. Ab drei solchen Tagen wird die Marktprüfung aktiv. Das beschreibt die Lage zum Tageshoch und -tief, nicht die Veränderung zum Vortag.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-109",
+    "label": "Stau-Tag / Stau-Tage (10T)",
+    "description": "In der Marktampel ein Tag mit 0 bis unter 0,5 % Kursplus, mindestens 95 % des Vortagsvolumens und Schluss in der unteren Hälfte der Tagesspanne. Ab drei solcher Tage in zehn Sitzungen warnt die Marktprüfung. Aktienbewertung und Verkaufsstrategien verwenden eigene Stau-Regeln.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-110",
+    "label": "Erholungsquote >=50%",
+    "description": "Wenn ein relevanter Rückgang vom Hoch vorliegt, misst die Quote, welcher Anteil dieses Rückgangs vom Tief wieder aufgeholt wurde. Die Prüfung wird erst bei einem Rückgang von mehr als 5 % relevant; eine Rückeroberung von mindestens der Hälfte gilt in dieser Regel als ausreichende Erholung.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-111",
+    "label": "Distributionstage (25T)",
+    "description": "Zählt aktive Rückgangstage mit erhöhtem Volumen im rollierenden 25-Handelstage-Fenster. In der angezeigten Marktprüfung gilt eine Häufung ab vier Tagen als Warnsignal. Zählregel und mögliche Abschwächung älterer Tage sind dashboard-spezifisch.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-112",
+    "label": "Mehr Verlust- als Gewinntage",
+    "description": "Vergleicht die Zahl fallender und steigender Sitzungen im angegebenen Fenster, hier meist zehn Handelstage. Überwiegen Verlusttage, war die kurzfristige Kursentwicklung häufiger abwärts gerichtet.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-113",
+    "label": "Volumen an Aufwärtstagen / nachlassendes Volumen",
+    "description": "Die Marktprüfung meldet einen über fünf Sitzungen gestiegenen Schlusskurs bei zugleich negativer mittlerer täglicher Volumenänderung. Trotz des Labels werden dabei nicht nur die einzelnen Aufwärtstage verglichen.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-114",
+    "label": "Überdehnung über eine SMA oder EMA",
+    "description": "Zeigt, wie weit der Kurs über seinem gleitenden Durchschnitt liegt. Ein großer Abstand kann bedeuten, dass der Kurs zuletzt schneller gestiegen ist als sein mittlerer Trend. Die Warnschwelle ist eine Dashboard-Regel und kein verlässlicher Wendepunkt.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-115",
+    "label": "Abstand zur 21-EMA in ATR",
+    "description": "Misst den Kursabstand zur 21-EMA in Einheiten der typischen Schwankungsbreite (ATR). So lässt sich der Abstand zwischen unterschiedlich stark schwankenden Indizes besser vergleichen.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-116",
+    "label": "Kurs unter/über 21-EMA, 50-SMA oder 200-SMA",
+    "description": "Vergleicht den bestätigten Schlusskurs mit dem jeweiligen Durchschnitt. Unter einer Linie zeigt eine schwächere Lage zu diesem Durchschnitt; daraus folgt allein noch kein vollständiger Trendwechsel.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-117",
+    "label": "Intermarket-Divergenz",
+    "description": "Die Markt-Warnprüfung vergleicht die Lage zum 20-Tage-Hoch: Mindestens ein Index liegt am Hoch, ein anderer mehr als 2 % darunter. Die separate Tagesanzeige nennt dagegen unterschiedliche Vorzeichen der Tagesrenditen Divergenz.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-118",
+    "label": "Intermarket-Konvergenz / Gleichlauf",
+    "description": "Die Tagesanzeige bezeichnet gemeinsame Bewegungsrichtungen der Indizes als Gleichlauf. Die separate Prüfung „Intermarket-Konvergenz“ untersucht Unterschiede in den Abständen zu 20-Tage-Hochs; beide Anzeigen haben unterschiedliche Bezugsgrößen.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-119",
+    "label": "Defensive Sektorrotation",
+    "description": "Zeigt, dass defensive Branchen wie Versorger oder Basiskonsumgüter die zyklischeren Gruppen übertreffen. Das kann auf vorsichtigere Positionierung am Markt hindeuten; die Gruppenauswahl und der Vergleichszeitraum stehen in der Detailansicht.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-120",
+    "label": "Sektorrotation",
+    "description": "Beschreibt, welche Branchen relativ stärker oder schwächer werden. Ein Wechsel der führenden Branchen kann sich zeigen, auch wenn ein breiter Index kaum verändert ist.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-121",
+    "label": "Swing-Struktur / höhere Hochs und Tiefs",
+    "description": "Fasst markante Zwischenhochs und Zwischentiefs zusammen. Höhere Hochs und höhere Tiefs sprechen für eine aufwärtsgerichtete Struktur; tiefere Hochs und Tiefs für eine abwärtsgerichtete. Wendepunkte werden erst nach bestätigter Kursbewegung eingeordnet.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-122",
+    "label": "Akkumulationstag",
+    "description": "Aufwärtstag mit erhöhtem Handelsvolumen, der in der Dashboard-Regel als Hinweis auf stärkere Nachfrage gewertet wird. Die konkrete Erkennung richtet sich nach der angezeigten Regelvariante.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-123",
+    "label": "Volatilitätsregime / Risk On / Risk Off",
+    "description": "Fasst die vom Dashboard erkannten Schwankungs- und Stressbedingungen zusammen. „Risk Off bestätigt“ bedeutet, dass die festgelegten VIX- und VXX-Kriterien zusammen erfüllt sind; es ist keine Vorhersage eines unmittelbar bevorstehenden Kurssturzes.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-124",
+    "label": "Margin Debt",
+    "description": "Erfasst gemeldete Kredite, die Anleger für Wertpapierkäufe verwenden. Die Reihe erscheint verzögert und kann auf stärkere Hebelnutzung hinweisen; sie zeigt weder die aktuellen Positionen einzelner Anleger noch allein den nächsten Marktschritt.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-125",
+    "label": "52W / 52-Wochen-Hoch-Abstand",
+    "description": "Abstand zum höchsten Kurs im angegebenen Rückblick, typischerweise 252 Handelstage. Einige Anzeigen zeigen einen negativen Abstand, andere einen positiven Rückgangsbetrag. Bei NH/NL-Altbeständen ist der volle 52-Wochen-Rückblick nicht gesichert.",
+    "category": "Frühwarnzeichen und Marktsignale"
+  },
+  {
+    "id": "begriff-126",
+    "label": "Ergebnisbeitrag / Attribution",
+    "description": "Ordnet das Depotresultat den einzelnen Aktien, Wechselkursen, Kosten und Handelsentscheidungen zu. Der Beitrag erklärt die Vergangenheit im ausgewählten Zeitraum und ist keine Prognose.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-127",
+    "label": "Simulation des heutigen Bestands",
+    "description": "Zeigt, wie sich die aktuell gehaltenen Positionen über den gewählten historischen Zeitraum entwickelt hätten. Das ist keine tatsächliche historische Depotperformance, weil frühere Käufe und Verkäufe nicht nachgebildet werden.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-128",
+    "label": "Beitrag aus Ausführungen",
+    "description": "Berechnet Beiträge aus den erfassten Käufen und Verkäufen im ausgewählten Zeitraum. Lücken in Buchungen oder Kursdaten können die Abdeckung begrenzen.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-129",
+    "label": "Kurseffekt",
+    "description": "Anteil des Ergebnisses, der aus Kursveränderungen der gehaltenen Wertpapiere stammt.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-130",
+    "label": "FX / Wechselkurseffekt",
+    "description": "FX bedeutet Fremdwährung. Der Wechselkurseffekt zeigt, wie Währungsänderungen den Depotwert in der Basiswährung verändert haben.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-131",
+    "label": "Handel & Wechselwirkung",
+    "description": "Zusammengefasster Ergebnisanteil aus Käufen, Verkäufen und Effekten, die sich nicht eindeutig nur Kurs, Währung oder Kosten zuordnen lassen. Die Aufteilung folgt dem angezeigten Berechnungsmodell.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-132",
+    "label": "Abdeckung bewertbarer Instrumente",
+    "description": "Zahl der Depotwerte, für die im gewählten Zeitraum eine auswertbare Historie vorliegt, im Verhältnis zur Gesamtzahl. Fehlende Instrumente können die Summe unvollständig machen.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-133",
+    "label": "Cashquote",
+    "description": "Anteil des verfügbaren Bargelds am Gesamtwert des Depots. Sie zeigt, wie viel Depotwert nicht in Wertpapieren investiert ist.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-134",
+    "label": "Konzentration / größte fünf Positionen",
+    "description": "Anteil des Depotwerts, der auf die größten Positionen entfällt. Ein hoher Anteil bedeutet, dass wenige Aktien das Ergebnis stärker beeinflussen können.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-135",
+    "label": "Sektor- / Branchengewicht",
+    "description": "Anteil des Depotwerts, der einem Sektor oder einer Branche zugeordnet ist. Branchenzuordnungen können je nach Datenquelle variieren.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-136",
+    "label": "Korrelation",
+    "description": "Misst den linearen Gleichlauf der historischen Kursrenditen zweier Positionen. +1 bedeutet gleichgerichtete, -1 entgegengesetzte Renditebewegungen; 0 bedeutet keinen linearen Zusammenhang. Die Größe der Schwankungen kann trotzdem verschieden sein.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-137",
+    "label": "Modelliertes Stopprisiko",
+    "description": "Geschätzter Depotverlust, falls die Position zum gesetzten Stopkurs bewertet wird. Kurslücken, Ausführungspreis, Gebühren und schnelle Märkte können das tatsächliche Ergebnis verändern.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-138",
+    "label": "Earnings-Exposition",
+    "description": "Anteil des Depotwerts, dessen Aktien in einem festgelegten Zeitraum voraussichtlich Quartalszahlen melden. Termine können unsicher sein oder fehlen.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-139",
+    "label": "Szenario / Sektorschock / Währungsschock",
+    "description": "Rechnet aus, wie sich das aktuelle Depot bei einer vom Nutzer vorgegebenen Kurs- oder Währungsänderung verändern könnte. Es ist eine vereinfachte Was-wäre-wenn-Rechnung, keine Prognose.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-140",
+    "label": "Maximaler Verlust / Verlustbudget",
+    "description": "Betrag, den du für eine Position höchstens zu verlieren planst. Der Rechner leitet daraus anhand des Einstiegskurses und Stop-Abstands eine mögliche Stückzahl ab; tatsächliche Verluste können durch Kurslücken höher sein.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-141",
+    "label": "Max. Verlust pro Aktie",
+    "description": "Differenz zwischen Einstiegspreis und Stoppreis je Aktie, in der gewählten Währung. Zusammen mit dem Verlustbudget begrenzt sie die rechnerische Stückzahl.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-142",
+    "label": "Stoppabstand",
+    "description": "Abstand zwischen Einstiegskurs und Stopkurs, als Geldbetrag oder Prozent. Ein größerer Abstand senkt bei gleichem Verlustbudget die rechnerisch mögliche Stückzahl.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-143",
+    "label": "Risikobeitrag",
+    "description": "Im Dashboard: Positionsanteil als Dezimalzahl × Beta-Balancer Score. Beispiel: 10 % Depotgewicht × Faktor 2 = 0,20. Das ist ein interner Risikowert und weder ein Verlustprozentsatz noch eine statistische Zerlegung des gesamten Depotrisikos.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-144",
+    "label": "Beta-Balancer Score",
+    "description": "Interner Faktor: 60 % × Beta + 40 % × (ATR % der Aktie / ATR % des S&P 500). Ein höherer Faktor erlaubt bei gleichem Ziel-Risikobeitrag weniger Positionsgewicht. Der Faktor ist kein Score von 0 bis 100.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-145",
+    "label": "Max. Positionsgewicht / Positionsgröße",
+    "description": "Rechnerische Obergrenze für den Depotanteil beziehungsweise Geldwert einer Position nach dem gewählten Risikomodell. Die tatsächliche Zuteilung bleibt eine eigene Entscheidung.",
+    "category": "Depotanalyse und Positionsrisiko"
+  },
+  {
+    "id": "begriff-146",
+    "label": "Geschlossene Trades",
+    "description": "Zahl der vollständig erfassten Kauf-Verkauf-Zyklen in der ausgewählten Auswertung. Unvollständige Zyklen werden nicht als abgeschlossenes Ergebnis gezählt.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-147",
+    "label": "Trefferquote",
+    "description": "Anteil der geschlossenen Trades mit positivem Nettoergebnis an allen auswertbaren geschlossenen Trades. Sie sagt nicht, wie groß Gewinne und Verluste jeweils waren.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-148",
+    "label": "Profit Factor",
+    "description": "Summe positiver Nettoergebnisse geteilt durch den absoluten Betrag der Summe negativer Nettoergebnisse, jeweils in derselben Währung. Über 1 überwiegen die Gewinne. Ohne Verlusttrade zeigt das Dashboard keinen berechenbaren Wert statt einer garantierten Erfolgsbewertung.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-149",
+    "label": "Durchschnittsgewinn / Durchschnittsverlust",
+    "description": "Durchschnittliches Ergebnis der Gewinner beziehungsweise Verlierer im ausgewählten Zeitraum und in der angezeigten Währung. Einzelne große Trades können den Durchschnitt stark beeinflussen.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-150",
+    "label": "R / Durchschnitt in R",
+    "description": "R ist das ursprünglich geplante Verlustrisiko eines Trades bis zum Stop. +1R bedeutet Gewinn in Höhe dieses geplanten Risikos, -1R Verlust in gleicher Höhe. „Durchschnitt in R“ vergleicht Ergebnisse unabhängig von der eingesetzten Geldsumme; er wird nur berechnet, wenn das ursprüngliche Risiko bekannt ist.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-151",
+    "label": "Nettoergebnis",
+    "description": "Ergebnis der vollständig erfassten Positionszyklen nach den im Journal berücksichtigten Kosten. Bei Auswertung nach Währung werden Beträge getrennt dargestellt.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-152",
+    "label": "Realisierte Rendite",
+    "description": "Prozentuale Veränderung des tatsächlich geschlossenen Trades vom Einstand bis zum Verkauf. Sie unterscheidet sich von der aktuellen, noch nicht realisierten Veränderung offener Positionen.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-153",
+    "label": "P&L – Profit and Loss",
+    "description": "Gewinn oder Verlust. Im Journal kann P&L einen Geldbetrag oder eine prozentuale Veränderung bezeichnen; Zeitraum und Bezugswert stehen beim jeweiligen Feld.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-154",
+    "label": "Stop-Abweichung",
+    "description": "Vergleich des tatsächlichen Verkaufspreises mit dem zuvor dokumentierten Stopkurs. Eine Abweichung kann durch Entscheidung, Ausführung oder Kurslücke entstehen.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-155",
+    "label": "Stopp-Abstand",
+    "description": "Prozentualer Abstand des eingetragenen Stopkurses zum Einstiegspreis. Er beschreibt das geplante Risiko pro Aktie, nicht den sicheren Maximalverlust.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-156",
+    "label": "Haltedauer",
+    "description": "Zeit zwischen dem dokumentierten Kauf und Verkauf. Je nach Anzeige wird sie in Kalender- oder Handelstagen angegeben.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-157",
+    "label": "Ø R / Anzahl",
+    "description": "Durchschnittliches Ergebnis in R und Zahl der Trades, für die ein ursprüngliches Risiko dokumentiert war. Eine kleine Anzahl macht den Durchschnitt wenig belastbar.",
+    "category": "Trade-Journal und Handelsergebnisse"
+  },
+  {
+    "id": "begriff-158",
+    "label": "Cup with Handle",
+    "description": "Chartformation mit einer gerundeten Bodenbildung („Cup“) und einem kleineren Rücksetzer am rechten Rand („Handle“). Das Muster ist eine Formbeschreibung und kein Beleg für einen erfolgreichen Ausbruch.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-159",
+    "label": "Cup without Handle",
+    "description": "Gerundete Bodenbildung ohne separat erkanntes kleines Rücksetzer-Feld am rechten Rand. Die Erkennung hängt von den gespeicherten Formparametern ab.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-160",
+    "label": "Double Bottom",
+    "description": "Zwei markante Tiefpunkte mit einer Erholung dazwischen. Das Muster beschreibt einen möglichen Bodenbildungsversuch; die Erkennung bestätigt keinen späteren Kursanstieg.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-161",
+    "label": "High Tight Flag",
+    "description": "Sehr starker vorheriger Anstieg („Flaggenmast“) gefolgt von einer vergleichsweise engen Konsolidierung („Flagge“). Eine seltene, volatile Formation; die automatische Erkennung ist keine Empfehlung.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-162",
+    "label": "Box",
+    "description": "Seitwärts laufende Kurszone zwischen einer oberen und unteren Begrenzung. Ein Ausbruch liegt erst vor, wenn die jeweiligen Musterregeln erfüllt sind.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-163",
+    "label": "Pivot",
+    "description": "Preisniveau, an dessen Überschreiten ein Muster nach der hinterlegten Regel als Ausbruch gelten kann. Ein Pivot ist kein garantiertes Unterstützungs- oder Kurszielniveau.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-164",
+    "label": "Mustertiefe",
+    "description": "Prozentualer Abstand zwischen dem vom Algorithmus gewählten Ausgangshoch und dem tiefsten Tagestief der Formation. Bei Mustern mit vorausgehendem Anstieg kann die Hochreferenz vor dem angezeigten Beginn der Basis liegen.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-165",
+    "label": "Muster-Dauer",
+    "description": "Kalendertage zwischen Beginn und Ende der erkannten Basis einschließlich beider Tage. Die Mindest- und Höchstdauern in den Musterregeln können dagegen in Wochen oder Handelstagen angegeben sein.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-166",
+    "label": "Volumenverhältnis",
+    "description": "In der Chartmusteranalyse: mittleres Volumen eines späteren Musterabschnitts geteilt durch das mittlere Volumen des Vergleichsabschnitts. Die Abschnitte hängen vom Muster ab. 0,5 bedeutet halb so viel Volumen und deutet auf abnehmende Handelsaktivität in der Basis hin.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-167",
+    "label": "Ausbruchsvolumen",
+    "description": "Volumen am erkannten Ausbruchstag geteilt durch das mittlere Tagesvolumen der 50 vorherigen Handelstage. 1,5× bedeutet 50 % mehr Volumen. Bei fehlenden Daten bleibt die Volumenbestätigung offen.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-168",
+    "label": "Basis erkannt / Ausbruch mit Volumen / ohne Volumenbestätigung",
+    "description": "Status des Musters nach den hinterlegten Regeln. „Basis erkannt“ bedeutet noch keinen Ausbruch; ein Ausbruch ohne Volumenbestätigung erfüllt nicht das Volumenkriterium.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-169",
+    "label": "Muster ungültig / abgelaufen",
+    "description": "„Ungültig“ bedeutet, dass ein Musterkriterium verletzt wurde. „Abgelaufen“ bedeutet, dass innerhalb des vorgesehenen Zeitfensters kein regelkonformer Ausbruch erfolgte.",
+    "category": "Chartmuster und Mustermetriken"
+  },
+  {
+    "id": "begriff-170",
+    "label": "1D / 1W / 1M / 3M / 6M / 12M",
+    "description": "Zeitraum von einem Tag, einer Woche, einem, drei, sechs oder zwölf Monaten. Bei Börsenwerten orientiert sich die Berechnung an verfügbaren Handelstagen.",
+    "category": "Häufige Zeit- und Vergleichskürzel"
+  },
+  {
+    "id": "begriff-171",
+    "label": "5D / 10T / 20T / 25T",
+    "description": "In Kursrückblicken stehen D und T meist für Handelstage. Bei Branchenrangänderungen Δ5D/Δ20D werden fünf beziehungsweise 20 gespeicherte Stände verglichen; diese können bei Datenlücken weiter auseinanderliegen.",
+    "category": "Häufige Zeit- und Vergleichskürzel"
+  },
+  {
+    "id": "begriff-172",
+    "label": "Δ / Pp.",
+    "description": "Δ bedeutet Veränderung. „Pp.“ steht für Prozentpunkte: Der Abstand zwischen 10 % und 12 % beträgt 2 Prozentpunkte, nicht 2 %.",
+    "category": "Häufige Zeit- und Vergleichskürzel"
+  },
+  {
+    "id": "begriff-173",
+    "label": "Datenabdeckung / Coverage",
+    "description": "Anteil der erwarteten Werte, die mit verwertbaren Daten vorliegen. Eine hohe Abdeckung verbessert die Grundlage, garantiert aber keine Fehlerfreiheit.",
+    "category": "System- und Datenbegriffe"
+  },
+  {
+    "id": "begriff-174",
+    "label": "Stale / veraltet",
+    "description": "Der gespeicherte Datenstand ist älter als erwartet. Ein veralteter Wert kann weiterhin angezeigt werden, ist aber nicht als aktueller Marktstand zu verstehen.",
+    "category": "System- und Datenbegriffe"
+  },
+  {
+    "id": "begriff-175",
+    "label": "Snapshot",
+    "description": "Gespeicherte Momentaufnahme der Daten und Bewertung zu einem bestimmten Zeitpunkt. Ein historischer Snapshot kann von der heutigen Bewertung abweichen.",
+    "category": "System- und Datenbegriffe"
+  },
+  {
+    "id": "begriff-176",
+    "label": "Cache",
+    "description": "Zwischengespeicherte Daten, die schneller angezeigt werden können. Der angezeigte Zeitstempel zeigt, wie aktuell dieser Stand ist.",
+    "category": "System- und Datenbegriffe"
+  },
+  {
+    "id": "begriff-177",
+    "label": "Perzentil",
+    "description": "Gibt an, wie viel Prozent der verglichenen Aktien einen niedrigeren RS-Wert haben. Ein Perzentil von 90 bedeutet ungefähr stärker als 90 % der Aktien in diesem Vergleichsuniversum.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-178",
+    "label": "Dynamikscore",
+    "description": "Teilwert der Tagesauswahl, der kurzfristige Kurs- und Trendsignale zusammenfasst. Er ist nur im Verhältnis zu den übrigen Score-Bausteinen und zur aktuellen Auswahl zu lesen.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-179",
+    "label": "Score / Punkte von 100",
+    "description": "Gewichtete Zusammenfassung ausgewählter Kriterien. Die Zahl misst, wie gut die Aktie die hinterlegten Regeln erfüllt; sie ist keine Wahrscheinlichkeit und kein Kursziel.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-180",
+    "label": "EPS-/Umsatz-Divergenz (Pp.)",
+    "description": "Abstand zwischen dem EPS-Wachstum und dem Umsatzwachstum in Prozentpunkten. Eine große Abweichung bedeutet, dass Gewinn je Aktie und Umsatz unterschiedlich schnell wachsen; sie erklärt nicht allein den Grund dafür.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-181",
+    "label": "After Market / After Hours",
+    "description": "Handel nach dem regulären US-Handelsschluss. Die Prozentanzeige vergleicht den nachbörslichen Kurs mit dem regulären Schlusskurs. Geringere Liquidität kann stärkere Ausschläge und größere Handelsspannen verursachen.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-182",
+    "label": "Risikobeitrag-Limit",
+    "description": "Grenze des vom Rechner erlaubten Positionsgewichts, abgeleitet aus dem Ziel-Risikobeitrag und dem Beta-Balancer Score. Fehlen notwendige Kennzahlen, kann das Limit nicht sinnvoll berechnet werden.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-183",
+    "label": "Risikobudget pro Position",
+    "description": "Geplanter maximaler Geldverlust für eine einzelne Position, berechnet aus Depotwert und gewähltem Risikoprozentsatz. Er setzt voraus, dass der Stop ungefähr zum geplanten Kurs ausgeführt wird.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-184",
+    "label": "Beobachteter Drawdown",
+    "description": "Größter Rückgang, der in den tatsächlich vorhandenen Bewertungen sichtbar ist. Bei fehlenden Bewertungstagen kann zwischen Hoch und Tief ein größerer Rückgang verborgen sein.",
+    "category": "Weitere Kennzahlen aus Aktienvergleich und Depot"
+  },
+  {
+    "id": "begriff-185",
+    "label": "Tranche",
+    "description": "Teil einer Position, der in mehreren Schritten gekauft oder verkauft wird. Prozentangaben beziehen sich auf die Ausgangsposition oder den jeweils genannten Restbestand.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-186",
+    "label": "Nothalt",
+    "description": "Regel für einen besonders starken Verlust oder einen schwerwiegenden Bruch der festgelegten Risikogrenze. Sie kann einen vollständigen Ausstieg auslösen; maßgeblich ist die konfigurierte Regel.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-187",
+    "label": "Offensives / defensives Verkaufen",
+    "description": "Offensive Regeln sichern häufig Gewinne bei Stärke oder Überdehnung; defensive Regeln reagieren auf Schwäche und Trendbrüche. Welche Signale aktiv sind, hängt von der gespeicherten Strategie ab.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-188",
+    "label": "Reclaim / Rückeroberung",
+    "description": "Kurs kehrt nach einem Bruch wieder über ein zuvor unterschrittenes Niveau zurück, etwa über einen gleitenden Durchschnitt. Die Regel kann eine Erholung bestätigen, löst aber nicht automatisch einen Kauf aus.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-189",
+    "label": "Peak-Rückgang / Drawdown vom Hoch",
+    "description": "Prozentualer Rückgang vom zuvor erreichten Hoch bis zum aktuellen Kurs. Ein Peak-Drawdown misst den Rückfall nach einer Stärkephase und ist nicht dasselbe wie der Verlust seit dem Kauf.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-190",
+    "label": "RS-Linien-Verkaufsstufen (Quick / Quicksand / Grateful Dead)",
+    "description": "Benannte Stufen einer konfigurierten Verkaufsregel anhand der relativen Stärke zur 21-, 34- und 50-EMA. Die Namen bezeichnen Regelstufen, keine allgemein gültigen Börsenbegriffe; die hinterlegten Prozentanteile bestimmen den geplanten Teilverkauf.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-191",
+    "label": "Positionsmonitor-Schwelle in ATR",
+    "description": "Abstand einer Kursbewegung zur typischen Schwankungsbreite der Aktie. Eine Schwelle von beispielsweise 1,5 ATR bedeutet, dass die Bewegung 1,5-mal so groß ist wie die gemessene typische Schwankung.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-192",
+    "label": "Kaufpreis-Rückfall / Stop-Abweichung",
+    "description": "Ein Kaufpreis-Rückfall bedeutet, dass der Kurs nach einer Erholung wieder unter den Einstieg fällt. Die Stop-Abweichung ist eine andere Größe: Sie vergleicht den tatsächlichen Verkaufspreis mit dem beim Kauf dokumentierten Stopkurs.",
+    "category": "Verkaufsregeln und Positionsüberwachung"
+  },
+  {
+    "id": "begriff-193",
+    "label": "Technical / Fundamental / Moving Average / Chart",
+    "description": "Namen der Teilbewertungen: technische Kurs- und Volumensignale, Unternehmensdaten, gleitende Durchschnitte beziehungsweise Chartverhalten. Jede Teilbewertung besteht aus mehreren gewichteten Kriterien.",
+    "category": "Aktienbewertung und Kriterienbegriffe"
+  },
+  {
+    "id": "begriff-194",
+    "label": "Eligibility",
+    "description": "Prüft, ob eine Aktie die formalen Voraussetzungen für ein bestimmtes Setup erfüllt. „Geeignet“ heißt nicht, dass ein Einstiegssignal vorliegt.",
+    "category": "Aktienbewertung und Kriterienbegriffe"
+  },
+  {
+    "id": "begriff-195",
+    "label": "Natural Reaction",
+    "description": "In der Aktienbewertung: Rückgang von 8 bis 12 % vom jüngsten 20-Tage-Hoch bei Schluss über der 50-SMA und Tagesvolumen unter dem 50-Tage-Mittel. Das Setup beschreibt die beobachtete Korrektur und erhält keine eigenen Chartpunkte.",
+    "category": "Aktienbewertung und Kriterienbegriffe"
+  },
+  {
+    "id": "begriff-196",
+    "label": "Akkumulation / Distribution (Aktienrating)",
+    "description": "Beschreibt, ob Kurs- und Volumenverhalten eher auf Kaufdruck (Akkumulation) oder Verkaufsdruck (Distribution) hindeutet. Die Einstufung folgt den gespeicherten Bewertungsregeln.",
+    "category": "Aktienbewertung und Kriterienbegriffe"
+  },
+  {
+    "id": "begriff-197",
+    "label": "Datenqualität / Datenabdeckung",
+    "description": "Zeigt, ob für die Bewertung aktuelle, vollständige und ausreichend lange Kurs- oder Fundamentaldaten vorliegen. Ein Score mit Datenlücken kann nur eingeschränkt vergleichbar sein.",
+    "category": "Aktienbewertung und Kriterienbegriffe"
+  },
+  {
+    "id": "begriff-198",
+    "label": "Sitzung",
+    "description": "Eine Börsensitzung ist ein Handelstag an der jeweiligen Börse. Angaben wie „21 Sitzungen“ zählen Börsentage und nicht Kalendertage.",
+    "category": "Handels- und Zeitangaben"
+  },
+  {
+    "id": "begriff-199",
+    "label": "Basiswährung",
+    "description": "Währung, in der der Gesamtwert und das Ergebnis des Depots dargestellt werden. Wertpapiere in anderen Währungen werden dafür umgerechnet.",
+    "category": "Handels- und Zeitangaben"
+  },
+  {
+    "id": "begriff-200",
+    "label": "Prozentuale Rendite vs. Prozentpunkte",
+    "description": "Prozent beschreibt eine relative Veränderung. Prozentpunkte beschreiben den Abstand zwischen zwei Prozentwerten, etwa zwischen 8 % und 10 %.",
+    "category": "Handels- und Zeitangaben"
+  },
+  {
+    "id": "begriff-201",
+    "label": "Kursrendite",
+    "description": "Veränderung des Börsenkurses ohne wiederangelegte Ausschüttungen wie Dividenden. Eine Gesamtrendite mit Ausschüttungen kann davon abweichen.",
+    "category": "Handels- und Zeitangaben"
+  },
+  {
+    "id": "begriff-202",
+    "label": "Split",
+    "description": "Kapitalmaßnahme, bei der sich die Zahl der Aktien und der rechnerische Preis je Aktie im gleichen Verhältnis ändern. Der Depotwert ändert sich dadurch allein nicht. Historische Kurse müssen entsprechend angepasst sein.",
+    "category": "Handels- und Zeitangaben"
+  },
+  {
+    "id": "begriff-203",
+    "label": "CSV",
+    "description": "Textdatei mit tabellarischen Daten, häufig für Depotbuchungen oder Exporte. Trennzeichen und Spaltenzuordnung müssen zum Importformat passen.",
+    "category": "Handels- und Zeitangaben"
+  },
+  {
+    "id": "begriff-204",
+    "label": "Geplante Stückzahl",
+    "description": "Rechnerische Zahl der Aktien nach dem Risiko- und Cashlimit des Einstiegsplans. Der Stückzahlrechner im Depot zeigt zusätzlich getrennte Ergebnisse für Verlustbudget und Beta-Balancer; diese Anzeigen haben unterschiedliche Bezugsgrößen.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-205",
+    "label": "Geplantes Verlustrisiko",
+    "description": "Geldbetrag und prozentualer Depotanteil, der zwischen Einstieg und geplantem Stop liegt. Tatsächlicher Verlust kann durch Kurslücken oder Ausführung zu einem anderen Preis abweichen.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-206",
+    "label": "Depotrisiko nach Einstieg",
+    "description": "Geschätztes Stopprisiko des gesamten Depots, wenn die neue Position mit dem geplanten Stop hinzukommt. Es setzt voraus, dass Stops tatsächlich ausgeführt werden können.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-207",
+    "label": "Benötigtes Cash",
+    "description": "Geldbetrag, der zum Kauf der geplanten Stückzahl zum angenommenen Einstiegskurs nötig wäre. Wechselkurs und verfügbare Liquidität können die mögliche Stückzahl begrenzen.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-208",
+    "label": "Chance / Risiko",
+    "description": "Geplanter Kursgewinn bis zum Ziel geteilt durch den Kursverlust bis zum Stop. Bei Einstieg 100, Ziel 120 und Stop 90 beträgt das Verhältnis 2. Es berücksichtigt keine Eintrittswahrscheinlichkeit; Kosten und abweichende Ausführung können das Ergebnis verändern.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-209",
+    "label": "Kursziel",
+    "description": "Vom Nutzer eingetragener Preis für die Szenariorechnung. Es ist eine Planannahme, keine Prognose.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-210",
+    "label": "Kursalarm / RS-Alarm",
+    "description": "Benachrichtigung, wenn der Kurs oder das RS-Rating eine eingestellte Schwelle über- oder unterschreitet. Ein Alarm zeigt das Erreichen der Bedingung, nicht automatisch eine Handelsentscheidung.",
+    "category": "Einstiegspläne und Chance-Risiko-Rechnung"
+  },
+  {
+    "id": "begriff-211",
+    "label": "Up/Down Volume – Marktbreite",
+    "description": "Gesamtes Tagesvolumen der gestiegenen Aktien geteilt durch das der gefallenen Aktien im Universum. Über 1 entfällt mehr Volumen auf gestiegene Aktien. Das ist keine direkte Messung der Zahl von Käufern und Verkäufern.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-212",
+    "label": "Up/Down Vol. Ratio – Einzelaktie",
+    "description": "Vergleicht bei einer Aktie das Handelsvolumen an Gewinn- und Verlusttagen über das angegebene Fenster. Anders als bei der Marktbreite werden Tage derselben Aktie verglichen.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-213",
+    "label": "Dollar-Volumen / Liquidität",
+    "description": "In der Aktienbewertung: aktueller Kurs × durchschnittliche tägliche Stückzahl der letzten 20 Handelstage. Angezeigt in Millionen US-Dollar; ein Näherungswert für Handelsaktivität, keine Garantie für einen bestimmten Ausführungspreis.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-214",
+    "label": "Volumen 50T / Volumenfaktor",
+    "description": "Tagesvolumen relativ zum 50-Tage-Durchschnitt. 1,2× bedeutet 20 % mehr gehandelte Aktien als im Vergleichsmittel.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-215",
+    "label": "Russell vs. S&P / Relativ 20T",
+    "description": "Kursrendite des Russell 2000 über 20 Handelstage abzüglich der S&P-500-Rendite im gleichen Zeitraum. Positive Werte bedeuten stärkere Entwicklung der kleineren US-Unternehmen; die Differenz wird in Prozentpunkten gelesen.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-216",
+    "label": "Rückenwind / Wachsam / Schutz (Equal Weight)",
+    "description": "Interne Breitenphase aus dem größeren Rückgang von RSP und QQEW gegenüber dem jeweils eigenen 252-Tage-Hoch: bis 4 % Rückenwind, über 4 bis 8 % wachsam, über 8 % Schutz. Ein Wechsel benötigt drei gemeinsame vollständige Sitzungen.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-217",
+    "label": "FTD negiert / Intraday-Warnung",
+    "description": "Ein Schluss unter dem gespeicherten Startschuss-Tief negiert die FTD-Bestätigung. Eine Unterschreitung nur während des Tages ist eine separate Warnung. Das Ende des gesamten Rallyversuchs richtet sich zusätzlich nach seinen eigenen Regeln.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-218",
+    "label": "Powertrend unter Druck / Erholung",
+    "description": "Zwischenzustand eines noch formal aktiven Powertrends nach Schwächesignalen. Die Rückkehr verlangt erneut alle vier Startbedingungen; der formale Powertrend endet erst bei 21-EMA unter 50-SMA.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-219",
+    "label": "VIX Überdehnung",
+    "description": "VIX mehr als 20 % über seinem eigenen 10-Tage-SMA. Die Regel kennzeichnet einen starken Ausschlag gegenüber dem jüngsten Durchschnitt und sagt keine sofortige Beruhigung voraus.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-220",
+    "label": "VXX Trend / Stressbestätigung / Entspannung",
+    "description": "Stressbestätigung bedeutet VXX über seiner steigenden 21-EMA. Entspannung bedeutet VXX unter seiner fallenden 21-EMA; die Richtung der EMA wird über fünf Sitzungen verglichen.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-221",
+    "label": "Fragile Rally",
+    "description": "S&P-500-Vergleichswert steigt über fünf Sitzungen, während mindestens eines der hinterlegten VIX-/VXX-Warnmerkmale bestehen bleibt. Eine Kurserholung trifft damit auf erhöhte Schwankungssignale.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-222",
+    "label": "Kurzer Volatilitätsschock",
+    "description": "Kombination aus VIX-Stress und fehlender VXX-Stressbestätigung. „Kurz“ ist der Name der Regelklasse und keine Vorhersage ihrer Dauer.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-223",
+    "label": "Risk On / ruhig",
+    "description": "Kombination aus ruhigem VIX, VXX-Entspannung und positivem Fünf-Tage-Verlauf des S&P-Vergleichswerts. Die Einstufung beschreibt den gespeicherten Marktstand.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-224",
+    "label": "Schlussqualität / Schlussposition",
+    "description": "Lage des Schlusskurses zwischen Tages- oder Wochenhoch und -tief. „Obere 40 %“ bedeutet oberhalb von 60 % der jeweiligen Spanne. Die Aktienanzeige kann den Mittelwert mehrerer Tage verwenden.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-225",
+    "label": "Trendteilnahme / Breitenmomentum / Volumenbreite",
+    "description": "Trendteilnahme misst die Anteile von Aktien über ihren Durchschnitten, Breitenmomentum die Veränderung der A/D-Stärke und Volumenbreite die Verteilung des Handelsvolumens. Diese Bausteine beschreiben verschiedene Seiten der Marktteilnahme.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-226",
+    "label": "Index / Marktbreite / Powertrend / Equal Weight / Volatilität – Kontextscores",
+    "description": "Fünf getrennte Informationsscores von 0 bis 100. Ein hoher Wert bedeutet günstigere Bedingungen im jeweiligen Themenbereich. Index und Powertrend beziehen sich auf den ausgewählten Index; andere Bausteine können US-weite Daten nutzen.",
+    "category": "Ergänzende Markt- und Volumenbegriffe"
+  },
+  {
+    "id": "begriff-227",
+    "label": "Candlestick / Kerze / OHLCV",
+    "description": "Eine Kurskerze zeigt Eröffnung (Open), Tageshoch (High), Tagestief (Low) und Schluss (Close). Der Kerzenkörper reicht von Eröffnung bis Schluss, die Dochte bis Hoch und Tief. Volume ist die gehandelte Stückzahl.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-228",
+    "label": "Bullisch / bärisch",
+    "description": "Bezeichnet eine auf steigende beziehungsweise fallende Kurse hindeutende Konstellation. Die Bezeichnung beschreibt die Interpretation eines Signals.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-229",
+    "label": "Inside Day",
+    "description": "Tageshoch höchstens auf Vortageshoch und Tagestief mindestens auf Vortagestief. Die Tagesspanne liegt damit innerhalb der vorherigen Spanne und zeigt eine Konsolidierung.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-230",
+    "label": "Positiver / bearisher Outside Day",
+    "description": "Tageshoch über dem Vortageshoch und Tagestief unter dem Vortagestief. Positiver oder negativer Schluss sowie zusätzliche Kerzenregeln bestimmen die Einordnung des Dashboards.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-231",
+    "label": "Bullish / Bearish Engulfing",
+    "description": "Der aktuelle Kerzenkörper umschließt den Körper der vorherigen Kerze. Der Wechsel von einer fallenden zu einer steigenden Kerze heißt bullisch; umgekehrt bärisch. Die Dashboard-Erkennung prüft zusätzlich die Schlussposition.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-232",
+    "label": "Upside Reversals",
+    "description": "In der Aktienbewertung: Eröffnung unter dem Vortagsschluss, Schluss über der Eröffnung und in der oberen Hälfte der Tagesspanne. Gezählt wird über das angezeigte Fenster.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-233",
+    "label": "Bestätigte Downside Reversals",
+    "description": "Zunächst ein schwacher Umkehrtag mit höherem Hoch, fallendem Schluss und Schluss im unteren Drittel. Am Folgetag steigt das Tageshoch darüber und der Schluss liegt in den oberen 20 % seiner Spanne. Diese nachträgliche Erholung erklärt die positive Einordnung.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-234",
+    "label": "Positive / negative Kurslücke (Gap)",
+    "description": "Eröffnung über dem vorherigen Tageshoch beziehungsweise unter dem vorherigen Tagestief. In der Aktienbewertung werden für die Signalwertung zusätzlich Schlussposition oder Volumen geprüft.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-235",
+    "label": "Shake-out",
+    "description": "Kurs unterschreitet das Tief der vorherigen 20 Handelstage, schließt wieder darüber und in der oberen Tageshälfte. Das Dashboard wertet diese Rückeroberung als positives Signal.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-236",
+    "label": "2,5-Tage-Korrektur",
+    "description": "Bezeichnung für genau zwei fallende Kerzen, gefolgt von einem Schluss in der oberen Hälfte des dritten Tages. Gemeint sind drei Tagessitzungen, keine wörtlich zweieinhalb Handelstage.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-237",
+    "label": "Unterstützungswoche",
+    "description": "Wochenmuster mit Berührung oder Rückeroberung eines wichtigen Durchschnitts, Schluss in der oberen Wochenhälfte und bestätigendem Volumen. Die Detailregel unterscheidet unter anderem 50-Wochen- und 50-Tage-Linien.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-238",
+    "label": "Verlustwochen / Verkaufsdruck in Verlustwochen (K35)",
+    "description": "Vergleicht den Wochenverlust mit der Schlussposition innerhalb der Wochenkursspanne. Ein Schluss nahe dem Wochenhoch wird günstiger bewertet als ein großer Verlust mit Schluss nahe dem Tief.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-239",
+    "label": "Höhere Wochenhochs und -tiefs (K38)",
+    "description": "Jüngstes Wochenhoch und -tief liegen über denen der Vorwoche. Wochenrendite und Schlussposition bestimmen zusätzlich die Bewertung des Kriteriums.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-240",
+    "label": "Beschleunigte Verluste",
+    "description": "Drei aufeinanderfolgende negative Tagesrenditen mit jeweils größerem Verlust; der letzte Rückgang beträgt mindestens 2 %.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-241",
+    "label": "Leben über/unter den Durchschnitten / Persistenz",
+    "description": "Mehrere aufeinanderfolgende Schlusskurse oberhalb beziehungsweise unterhalb einer Durchschnittslinie. Beschreibt die Beständigkeit der Kurslage, nicht den bloßen Abstand zur Linie.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-242",
+    "label": "Slope / Richtung der Durchschnitte",
+    "description": "Veränderung eines gleitenden Durchschnitts gegenüber seinem früheren Wert im angegebenen Fenster. Eine steigende Linie zeigt einen aufwärtsgerichteten Durchschnittstrend.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-243",
+    "label": "RS-Führungsqualität (K4)",
+    "description": "Bewertet die RS-Linie anhand ihrer Lage zu Durchschnitten, ihrer Beständigkeit und ihrer Nähe zum eigenen Hoch. Die vollständigen Gewichte stehen bei „Bestandteile und Berechnung“.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-244",
+    "label": "RS-Verbesserung und Beschleunigung (K13)",
+    "description": "Vergleicht die RS-Ratings über drei, sechs und zwölf Monate und deren Unterschiede. Ein hoher Wert kennzeichnet stärkere kurzfristige Führung im Verhältnis zu längeren Zeiträumen.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-245",
+    "label": "Gewinn- und Umsatzwachstum im Einklang (K9)",
+    "description": "Vergleicht EPS- und Umsatzwachstum derselben Berichtsquartale. Wiederholt wachsender Gewinn bei sinkendem Umsatz begrenzt den Score und erzeugt einen Recherchehinweis.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-246",
+    "label": "All-Time-High / ATH",
+    "description": "Höchster Kurs in der verfügbaren Historie. Fehlt ältere Historie, ist ein so bezeichneter Wert möglicherweise nur das Hoch des gespeicherten Zeitraums.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-247",
+    "label": "Basisgewicht / effektives Gewicht / Beitrag",
+    "description": "Basisgewicht ist der vorgesehene Anteil eines Kriteriums, effektives Gewicht sein tatsächlich verwendeter Anteil nach Datenverfügbarkeit. Der Beitrag ist die daraus resultierende Punktzahl im übergeordneten Score.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-248",
+    "label": "Formfehler / Bodenanteil / Zeitverhältnis / Randtoleranz",
+    "description": "Parameter der Cup-Erkennung: Formfehler begrenzt die Abweichung von der gesuchten Form, Bodenanteil verlangt einen ausreichend breiten Boden, Zeitverhältnis begrenzt ungleich lange Seiten und Randtoleranz den Abstand des rechten Rands vom Referenzhoch.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-249",
+    "label": "Undercut / Unterschuss",
+    "description": "Beim Double Bottom reicht das zweite Tief unter das erste. Die Einstellung begrenzt, wie groß dieser Unterschuss im erkannten Muster sein darf.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-250",
+    "label": "Volumen trocknet aus / Dry-up",
+    "description": "Das durchschnittliche Volumen im späteren Musterabschnitt liegt unter dem Vergleichsabschnitt. Der eingestellte maximale Volumenanteil bestimmt, welche Abnahme als ausreichend gilt.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-251",
+    "label": "Historischer Kursabschnitt / begrenzte Kontinuität",
+    "description": "Das Muster stammt aus einem zusammenhängenden Teil der Historie. Bei Datenlücken oder problematischen Kursen wird die spätere Entwicklung nicht lückenlos weitergeprüft; der Status gilt nur für diesen Abschnitt.",
+    "category": "Weitere Chartsignale und Kriterien"
+  },
+  {
+    "id": "begriff-252",
+    "label": "Depotwert / Positionswert / Einstand",
+    "description": "Positionswert ist Stückzahl × Kurs; der Depotwert berücksichtigt zusätzlich Cash und die Währungsumrechnung. Einstand bezeichnet den erfassten Kaufwert als Bezugsgröße für das Ergebnis seit Kauf.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-253",
+    "label": "Unrealisiert",
+    "description": "Rechnerischer Gewinn oder Verlust der noch offenen Positionen gegenüber ihrem Einstand. Er verändert sich mit Kursen und gegebenenfalls Wechselkursen.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-254",
+    "label": "Portfolio ATR",
+    "description": "Mit den Depotgewichten zusammengefasste ATR-Prozentwerte der Positionen. Dieser interne Näherungswert berücksichtigt keine Wechselwirkungen zwischen den Aktien und ist keine statistisch berechnete Gesamtschwankung des Depots.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-255",
+    "label": "Portfolio Beta Balancer",
+    "description": "Summe der Risikobeiträge aller Positionen. Cash hat keinen eigenen Aktienbeitrag. Die Zahl ist weder ein Verlustprozentsatz noch das reine Beta des Depots.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-256",
+    "label": "Branchenrotation / RS-Veränderung",
+    "description": "Das Diagramm zeigt den Branchen-RS auf der waagerechten Achse und dessen Veränderung über fünf oder 20 gespeicherte Stände auf der senkrechten Achse. Die Punktgröße steht für die Gruppengröße. RS-Veränderung und Rangänderung sind verschiedene Größen.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-257",
+    "label": "Mitglieder / Issuer / Emittent / kleine Gruppe",
+    "description": "Mitglieder sind zugeordnete Aktien, Emittent ist das dahinterstehende Unternehmen. Eine zu kleine Zahl unabhängiger Emittenten oder zu wenig Historie kann ein offizielles Gruppenranking verhindern.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-258",
+    "label": "Große Institutionen (13F)",
+    "description": "Zahl der gemeldeten Halter, deren Positionswert in dieser Aktie die konfigurierte Mindestgröße erreicht. Der Standard beträgt 10 Millionen US-Dollar; die Bezeichnung meint nicht das gesamte verwaltete Vermögen.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-259",
+    "label": "Berichtsperiode / Einreichungsdatum / SEC geprüft",
+    "description": "Berichtsperiode bezeichnet den Stichtag der Bestände, Einreichungsdatum die Veröffentlichung der Meldung. „SEC geprüft“ nennt den letzten Datenabruf. Ein neuer Abruf macht alte Bestände nicht zu aktuellen Positionen.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-260",
+    "label": "Gesundheit / Health Score",
+    "description": "Eigener Positionsscore des Verkaufsmonitors aus Ergebnis seit Kauf, Trend-, RS-, Volumen- und weiteren Merkmalen. Er unterscheidet sich vom allgemeinen Aktien-Gesamtscore; höher bedeutet günstigere Merkmale im Verkaufsmodell.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-261",
+    "label": "Strategie-Ziel / Verkaufstranche",
+    "description": "Strategie-Ziel bezeichnet den durch die Regel gewünschten Verkaufsanteil. Bereits erfasste Teilverkäufe werden berücksichtigt, bevor eine weitere ausführbare Tranche angezeigt wird. Die Bezugsposition steht bei der Strategie.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-262",
+    "label": "In Bestätigung / scharf / zurückgestellt",
+    "description": "In Bestätigung bedeutet, dass ein Signal noch die erforderliche Dauer erreichen muss. Scharf bedeutet regeltechnisch bestätigt. Zurückgestellt verschiebt die Meldung; Datenqualität und Bewertungsstand bleiben zusätzlich für die Anzeige maßgeblich.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-263",
+    "label": "Kauftagstief / MA-Bruch",
+    "description": "Kauftagstief ist der tiefste Kurs am erfassten Einstiegstag. MA-Bruch bezeichnet eine regelabhängige Unterschreitung einer Durchschnittslinie; Schlusskurs, Bestätigungstage und Rückeroberung bestimmen die konkrete Reaktion.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-264",
+    "label": "Scharfer Einbruch / größter Anstieg / Worst Loss",
+    "description": "Verkaufsmerkmale für außergewöhnlich große Kursbewegungen im angegebenen Vergleichsfenster. Einheit, Mindesthistorie, Schwelle und mögliche Rückeroberungsfrist werden in den Einstellungen festgelegt.",
+    "category": "Weitere Depot-, Branchen- und Verkaufsanzeigen"
+  },
+  {
+    "id": "begriff-265",
+    "label": "Basispunkte / bps / Kosten je Richtung",
+    "description": "Ein Basispunkt entspricht 0,01 %. Zehn Basispunkte sind 0,10 % des Handelswerts. „Je Richtung“ bedeutet, dass die simulierten Kosten beim Kauf und erneut beim Verkauf anfallen.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-266",
+    "label": "Kohorte / Beobachtungen / Empfehlungstage",
+    "description": "Kohorte bezeichnet einen untersuchten Einstiegsfall, Beobachtungen die ausgewerteten Fälle und Empfehlungstage die Tage mit gespeicherter Auswahl. Wiederholte Empfehlungen derselben Aktie sind nicht automatisch unabhängige Fälle.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-267",
+    "label": "Ø netto / Median / Gewinnquote",
+    "description": "Ø netto ist die mittlere Rendite nach Modellkosten. Median ist der mittlere Wert der sortierten Ergebnisse. Gewinnquote ist der Anteil positiver Ergebnisse; große Einzelverluste sind darin nicht nach ihrer Höhe erkennbar.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-268",
+    "label": "Halten netto / SPY netto / Mehrertrag",
+    "description": "Vergleich des Regelergebnisses mit durchgehendem Halten der Aktie oder SPY nach den jeweiligen Modellkosten. Mehrertrag ist die Renditedifferenz in Prozentpunkten.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-269",
+    "label": "Ø maximaler Rückgang",
+    "description": "Mittelwert der größten zwischenzeitlichen Rückgänge der untersuchten Fälle. Das ist weder der schlimmste Einzelfall noch der maximale Rückgang eines gemeinsam geführten Depots.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-270",
+    "label": "Backtest / Stichprobe / Stichtag",
+    "description": "Historische Modellrechnung auf einer festgelegten Auswahl bis zu einem benannten Datum. Ergebnis und Vergleich gelten für diese Auswahl, Kostenannahmen und Datenbasis.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-271",
+    "label": "Archiviert / rekonstruiert / teilweise vorhanden",
+    "description": "Archiviert bezeichnet damals gespeicherte Daten. Rekonstruiert bezeichnet später aus vorhandener Historie berechnete Werte. Teilweise vorhanden bedeutet, dass nur ein Teil der nötigen Informationen belegbar ist.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-272",
+    "label": "Intraday / unbestätigter Tagesstand / bestätigt",
+    "description": "Intraday ist ein Zwischenstand des laufenden Tages. Ein angezeigter Schlusskurs kann noch vorläufig sein; erst ein als bestätigt gekennzeichneter Handelstag dient der abgeschlossenen Regelbewertung.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-273",
+    "label": "Nicht bewertbar / neutral / nicht anwendbar",
+    "description": "Nicht bewertbar bedeutet fehlende Grundlage. Neutral ist eine regeltechnisch mittlere Einordnung. Nicht anwendbar bedeutet, dass das Kriterium im aktuellen Zustand nicht geprüft wird. Diese Zustände sind nicht gleichbedeutend.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-274",
+    "label": "Smart Refresh / Job / Worker / Warteschlange",
+    "description": "Smart Refresh koordiniert Datenaktualisierungen. Ein Job ist ein einzelner Arbeitsauftrag, ein Worker führt ihn aus. In der Warteschlange wartet er auf Ausführung; ein abgeschlossener Job kann auch ohne neue Daten enden.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-275",
+    "label": "Fortschritt / Heartbeat",
+    "description": "Fortschritt zeigt den gemeldeten Bearbeitungsstand, nicht die verbleibende Zeit. Heartbeat ist das letzte Lebenszeichen eines laufenden Auftrags; ein alter Zeitstempel kann auf eine Unterbrechung hinweisen.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-276",
+    "label": "Cooldown / Ruhezeit / erneut scharfstellen",
+    "description": "Cooldown verhindert wiederholte Meldungen derselben Bedingung für einen Zeitraum. Ruhezeit begrenzt Meldungen nach Uhrzeit. Erneutes Scharfstellen erlaubt eine neue Meldung nach den geltenden Alarmregeln.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-277",
+    "label": "Mapping / Override / Quelle",
+    "description": "Mapping ordnet etwa eine ISIN oder CUSIP einem Ticker zu. Override ist eine manuell festgelegte Zuordnung oder Einstellung. Quelle nennt den Anbieter beziehungsweise Bestand der verwendeten Daten.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-278",
+    "label": "API / CSV / PDF",
+    "description": "API ist eine Datenschnittstelle, CSV eine tabellarische Textdatei, PDF ein Dokumentformat. Sie bezeichnen Übertragungs- und Ausgabewege, keine Qualitätsstufen von Börsendaten.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-279",
+    "label": "SHA-256 / Prüfsumme / Algorithmusversion",
+    "description": "Eine Prüfsumme identifiziert einen konkreten Datei- oder Datenstand. Die Algorithmusversion bezeichnet die Berechnungsregeln. Gleiche Begriffe können bei verschiedenen Versionen unterschiedlich berechnet werden.",
+    "category": "Forschung, Datenherkunft und Betrieb"
+  },
+  {
+    "id": "begriff-280",
+    "label": "Enge Konsolidierung",
+    "description": "Höchster und tiefster Kurs der letzten fünf Handelstage liegen weniger als 3 % des aktuellen Schlusskurses auseinander. Beschreibt eine enge Handelsspanne.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-281",
+    "label": "Test der 21-EMA / Test der 50-SMA",
+    "description": "Das Tagestief liegt weniger als 0,5 % von der genannten Durchschnittslinie entfernt. Ein Test bedeutet Nähe zur Linie, keine bestätigte Unterstützung.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-282",
+    "label": "5 positive Wochen in Folge",
+    "description": "Jeder der fünf jüngsten Wochenschlusskurse liegt über dem vorherigen Wochenschluss. Die Höhe der Wochengewinne wird dadurch nicht angegeben.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-283",
+    "label": "Preisrückgänge bei niedrigem Vol.",
+    "description": "Mindestens drei Tagesverluste von jeweils mindestens 0,9 % in 15 Sitzungen bei weniger als 80 % des 50-Tage-Durchschnittsvolumens. Das Dashboard interpretiert sie als Rücksetzer mit relativ geringer Handelsaktivität.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-284",
+    "label": "Preisrückgänge bei hohem Vol. / Preissteigerungen bei hohem Vol.",
+    "description": "Mindestens fünf entsprechende Tage in 15 Sitzungen mit mindestens 0,9 % Kursbewegung und Volumen über dem Vortag oder dem 50-Tage-Mittel. Die Richtung der Kursbewegung entscheidet über die Signalwertung.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-285",
+    "label": "Mehr Gewinn- als Verlusttage mit hohem Vol. / Mehr Verlust- als Gewinntage mit hohem Vol.",
+    "description": "Vergleicht über 20 Sitzungen die Anzahl steigender und fallender Tage mit Volumen über dem 50-Tage-Durchschnitt. Gezählt werden Tage, nicht die Summe ihrer Kursgewinne oder Verluste.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-286",
+    "label": "RS-Rating im Elite-Bereich / Schwaches RS-Rating",
+    "description": "Elite bezeichnet in der Aktienbewertung ein Rating ab 90, schwach ein Rating unter 70. Das sind Dashboard-Grenzen für die relative Rangposition.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-287",
+    "label": "RS-Linie steigt / RS-Linie fällt",
+    "description": "Vergleicht den jüngsten Wert der relativen Stärke mit dem Wert vor fünf Wochen. Das ist keine Aussage, dass die Linie an jedem einzelnen Tag gestiegen oder gefallen wäre.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-288",
+    "label": "RS-Linie über/unter 21-EMA oder 50-SMA",
+    "description": "Vergleicht die RS-Linie mit ihren eigenen Durchschnitten. Die Linie und die Durchschnitte des Aktienkurses sind getrennte Zeitreihen.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-289",
+    "label": "RS-Repräsentant / Issuer-Repräsentant",
+    "description": "Ausgewählte Aktie, deren Kursentwicklung einen Emittenten im Branchen-RS vertritt. Andere Aktiengattungen desselben Unternehmens werden dadurch nicht als unabhängige Unternehmen mehrfach gewichtet.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-290",
+    "label": "Fund. / Stock RS / MA",
+    "description": "Fund. steht für Fundamental-Score, Stock RS für das RS-Rating der Aktie, MA in den Bewertungsvergleichen für die Teilbewertung der gleitenden Durchschnitte.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-291",
+    "label": "Earnings / Quartalszahlen",
+    "description": "Veröffentlichung von Unternehmenszahlen zu Gewinn, Umsatz und weiteren Geschäftsergebnissen. Der angezeigte Termin kann geschätzt oder vom Anbieter noch nicht bestätigt sein.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-292",
+    "label": "Watchlist / Screening / Setup",
+    "description": "Watchlist ist eine Beobachtungsliste. Screening filtert Aktien nach Kriterien. Setup bezeichnet eine konkrete, regelabhängige Kurs- oder Einstiegskonstellation.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-293",
+    "label": "Rot / Startschuss / frühe Bestätigung / Aufwärtstrend",
+    "description": "Aufeinander bezogene Zustände der Marktampel: Korrektur, frühes Erholungssignal, zusätzliche Bestätigung und strenger bestätigter Trend. Die aktiven Regeln und konkreten Übergangsbedingungen stehen in der Marktansicht.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-294",
+    "label": "Rally unter Druck / Trend unter Druck",
+    "description": "Rückschlag nach einem Startschuss oder einer frühen Bestätigung beziehungsweise im bereits bestätigten Aufwärtstrend. Der Zustand allein ist nicht gleichbedeutend mit dem Ende des Rallyversuchs.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-295",
+    "label": "S&P 500 / Nasdaq Composite / Russell 2000",
+    "description": "Unterschiedliche US-Aktienindizes: große US-Unternehmen, an der Nasdaq gelistete Aktien beziehungsweise kleinere US-Unternehmen. Der Nasdaq Composite ist nicht mit dem Nasdaq-100 gleichzusetzen.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-296",
+    "label": "Schlusskurs / Tageshoch / Tagestief / Eröffnung",
+    "description": "Letzter regulärer Kurs beziehungsweise höchster, niedrigster und erster Kurs der jeweiligen Börsensitzung. Die Tagesänderung bezieht sich üblicherweise auf den vorherigen Schluss, nicht auf die Eröffnung.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-297",
+    "label": "Treffer / Scan / Parameter",
+    "description": "Treffer ist eine Aktie oder Formation, die die eingestellten Filter erfüllt. Ein Scan prüft das Universum nach diesen Parametern. Die Trefferzahl ist keine Erfolgsquote.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-298",
+    "label": "Dividende / Kapitalmaßnahme",
+    "description": "Eine Dividende ist eine Ausschüttung des Unternehmens. Kapitalmaßnahmen wie Splits verändern Stückzahl oder Kursbasis. Solche Ereignisse können die Vergleichbarkeit historischer Kurse beeinflussen.",
+    "category": "Zusätzliche Bezeichnungen aus den Detailansichten"
+  },
+  {
+    "id": "begriff-299",
+    "label": "Treiber",
+    "description": "Erfüllte Kriterien und positive Chartsignale, die die günstige Einordnung einer Aktie begründen. Die Karte zeigt eine Auswahl dieser Hinweise; sie ist keine vollständige Aufschlüsselung aller Score-Beiträge.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-300",
+    "label": "Warnungen",
+    "description": "Nicht erfüllte Risiko- oder RS-Kriterien, negative Chartsignale sowie Hinweise auf fehlende Daten oder nahe Berichtstermine. Eine Warnung kann auf ein Kursrisiko oder auf eine eingeschränkte Datengrundlage hinweisen.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-301",
+    "label": "Preis >= $15",
+    "description": "Die Kriterienprüfung verlangt einen Schlusskurs von mindestens 15 US-Dollar. Das ist ein festgelegter Mindestkurs der Auswahl und keine Aussage, ob die Aktie günstig bewertet ist. Fehlt der Kurs, lässt sich das Kriterium nicht bestätigen.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-302",
+    "label": "RS-Bewertung >=80",
+    "description": "Das RS-Rating erreicht mindestens 80 auf der Skala von 1 bis 99. Die Aktie gehört damit ungefähr zum stärksten Fünftel des erfassten Universums. Das Rating beschreibt relative Kursstärke, nicht die Sicherheit eines Einstiegs.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-303",
+    "label": "RS-Bewertung >=90",
+    "description": "Das RS-Rating erreicht mindestens 90 und liegt damit ungefähr im stärksten Zehntel des Vergleichsuniversums. Fehlt das Rating, ist das Kriterium nicht bewertbar.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-304",
+    "label": "RS-Linie steigt über 13 Wochen",
+    "description": "Die RS-Linie liegt über ihrem Wert vor 65 Handelstagen, also ungefähr 13 Wochen. Die Aktie hat sich relativ zum Vergleichswert verbessert; sie muss nicht in jeder Woche oder absolut im Kurs gestiegen sein.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-305",
+    "label": "RS-Linie steigt über 5 Wochen",
+    "description": "Die RS-Linie liegt über ihrem Wert vor 25 Handelstagen. Das zeigt eine Verbesserung relativ zum Vergleichswert über etwa fünf Wochen und keine durchgehend steigende Tagesfolge.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-306",
+    "label": "RS-Linie nahe 52W-Hoch",
+    "description": "Die relative Stärke liegt nahe ihrem eigenen Hoch im betrachteten Rückblick. Gemeint ist die RS-Linie gegenüber dem Vergleichswert, nicht zwingend ein Hoch des Aktienkurses.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-307",
+    "label": "Entfernung zum All-Time-High",
+    "description": "Prozentualer Abstand des Schlusskurses zum höchsten Tageshoch der verfügbaren Vorgeschichte. Die Kriterienprüfung gilt als erfüllt, wenn der Schluss dieses vorherige Hoch erreicht oder übersteigt. Eine begrenzte Historie kann das vermeintliche Allzeithoch einschränken.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-308",
+    "label": "Entfernung zum 52-Wochen-Hoch",
+    "description": "Abstand des Schlusskurses zum höchsten Tageshoch der bis zu 252 vorherigen Handelstage. Das Kriterium ist beim Erreichen oder Überschreiten dieses Hochs erfüllt; bei kurzer Historie ist die volle 52-Wochen-Aussage eingeschränkt.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-309",
+    "label": "Kurs über 200-SMA",
+    "description": "Der bewertete Schlusskurs liegt über dem Durchschnitt der letzten 200 Handelstage. Das beschreibt seine Lage zum langfristigen Durchschnitt und ist eines von mehreren Trendkriterien.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-310",
+    "label": "Kurs über 50-SMA",
+    "description": "Der bewertete Schlusskurs liegt über seinem 50-Tage-Durchschnitt. Das beschreibt die mittelfristige Kurslage; ein einzelner Schluss darüber bestätigt noch keinen dauerhaft stabilen Trend.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-311",
+    "label": "Kurs über 21-EMA",
+    "description": "Der bewertete Schlusskurs liegt über dem exponentiellen 21-Tage-Durchschnitt. Jüngere Kurse erhalten in dieser Linie mehr Gewicht.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-312",
+    "label": "Kurs über 10-SMA",
+    "description": "Der bewertete Schlusskurs liegt über dem einfachen Durchschnitt der letzten zehn Handelstage. Das beschreibt die kurzfristige Kurslage.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-313",
+    "label": "CMF Rating A oder B",
+    "description": "Die aus dem 20-Tage-Chaikin-Money-Flow abgeleitete Buchstabenwertung liegt bei A oder B: A ab +0,20, B ab +0,05 bis unter +0,20. Das Modell deutet dies als stärkeren Kaufdruck. Die Buchstaben sind keine unabhängige Analystenbewertung.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-314",
+    "label": "Up/Down Vol. Ratio >=1.0",
+    "description": "Summe des Volumens an steigenden Tagen geteilt durch die Summe an fallenden Tagen über 50 Handelstage derselben Aktie. Ab 1,0 wurde mindestens so viel Volumen an Gewinn- wie an Verlusttagen gehandelt. Ohne Verlustvolumen bleibt der Quotient nicht bewertbar.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-315",
+    "label": "EPS-Wachstum letzte 3 Quartale jeweils >=20% YoY",
+    "description": "In jedem der drei geprüften Quartale muss der Gewinn je Aktie gegenüber demselben Vorjahresquartal mindestens 20 % wachsen. Ein starker Durchschnitt allein reicht nicht; fehlende oder nicht vergleichbare Quartale begrenzen die Prüfung.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-316",
+    "label": "EPS-Wachstum letzte 3 Jahre jeweils >=20% YoY",
+    "description": "Jedes der drei geprüften Geschäftsjahre muss mindestens 20 % Gewinnwachstum je Aktie gegenüber seinem Vorjahr aufweisen. Das Kriterium bewertet die einzelnen Jahre, nicht ihre durchschnittliche Wachstumsrate.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-317",
+    "label": "Summe EPS letzte 4 Quartale > 0",
+    "description": "Der zusammengefasste Gewinn je Aktie der letzten vier gemeldeten Quartale ist positiv. Das bedeutet nicht, dass jedes einzelne Quartal profitabel war.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-318",
+    "label": "Umsatz-Wachstum letzte 3 Quartale jeweils >=20% YoY",
+    "description": "Jedes der drei geprüften Quartale muss mindestens 20 % Umsatzwachstum gegenüber dem gleichen Vorjahresquartal erreichen. Die Prüfung betrachtet alle drei Einzelperioden.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-319",
+    "label": "Umsatz-Wachstum letzte 3 Jahre jeweils >=20% YoY",
+    "description": "Der Umsatz muss in jedem der drei geprüften Geschäftsjahre mindestens 20 % gegenüber dem Vorjahr steigen. Ein einzelnes starkes Jahr gleicht ein schwächeres Jahr in dieser Regel nicht aus.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-320",
+    "label": "ROE >=17% über letzte 3 Jahre",
+    "description": "Die Eigenkapitalrendite soll in jedem der drei geprüften Geschäftsjahre mindestens 17 % betragen. Ein aktueller Einzelwert ist kein Beleg für die vollständige Dreijahresreihe.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-321",
+    "label": "Gewinnmarge positiv",
+    "description": "Das Unternehmen weist in der verwendeten Datenquelle einen positiven Gewinnanteil am Umsatz aus. Die Prüfung verlangt Profitabilität, aber keine bestimmte hohe Marge.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-322",
+    "label": "Institutionelle Unterstützung",
+    "description": "Prüft die gespeicherten 13F-Trends großer institutioneller Halter. Weniger als fünf große Halter oder ein Rückgang ihrer Zahl wird negativ eingeordnet; fehlende Meldungen bleiben unbestätigt. Die Berichte sind verzögert und bilden keine aktuellen Käufe ab.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-323",
+    "label": "Abstand zum gleitenden Durchschnitt – Risikowarnung",
+    "description": "Der Betrag des Kursabstands zum jeweiligen Durchschnitt erreicht oder überschreitet die im Kriterium genannte Grenze. Sowohl weit darüber als auch weit darunter kann die Prüfung scheitern; das Vorzeichen zeigt die Richtung.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-324",
+    "label": "Fehlende Fundamentaldaten",
+    "description": "Für die Unternehmensbewertung fehlen verwertbare gespeicherte Daten. Eine deshalb neutrale oder eingeschränkte Teilbewertung belegt keine durchschnittliche Unternehmensqualität. Maßgeblich bleiben angezeigter Datenstatus und Berechnungsversion.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-325",
+    "label": "Fehlende oder zu kurze Kurshistorie",
+    "description": "Die gespeicherten Tageskurse reichen für die Bewertung nicht aus. Das ist eine Datenlücke und kein nachgewiesenes negatives Kurssignal.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-326",
+    "label": "Nahe Quartalszahlen / Earnings-Abstand",
+    "description": "Ein bevorstehender Bericht kann starke Kursbewegungen oder Kurslücken verursachen. Die Warnung verwendet die angegebenen Handels- oder Kalendertage. Sie prognostiziert weder das Berichtsergebnis noch die Kursrichtung.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-327",
+    "label": "Gewinnpolster",
+    "description": "Bereits aufgelaufener, noch nicht realisierter Kursgewinn gegenüber dem Einstieg. Ein Polster kann einen Rückgang rechnerisch abfedern; es verhindert weder Kurslücken noch einen Verlust.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-328",
+    "label": "Score-Vergleichsbasis fehlt",
+    "description": "Es fehlt ein geeigneter früherer Bewertungsstand, um eine Score- oder Signalveränderung zu berechnen. Daraus lässt sich weder eine Verbesserung noch eine Verschlechterung ableiten.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  },
+  {
+    "id": "begriff-329",
+    "label": "Signal verloren",
+    "description": "Ein zuvor erfülltes Kriterium oder aktives Signal ist im vergleichbaren jüngeren Bewertungsstand nicht mehr erfüllt beziehungsweise aktiv. Die Bedeutung hängt vom jeweiligen Signal ab.",
+    "category": "Treiber und Warnungen der Aktienbewertung"
+  }
+]
