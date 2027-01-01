@@ -266,6 +266,7 @@ export function LineChartCard({
   const currentPriceColor = latestUp ? upColor : downColor;
   const hasError = Boolean(error);
   const empty = !isLoading && (!visiblePoints.length || (!numericValues.length && !candleValues.length && !subValues.length));
+  const chartReady = !isLoading && !hasError && !empty;
   const currentWindow = normalizedRange.end - normalizedRange.start + 1;
   const minWindow = Math.min(MIN_VISIBLE_POINTS, points.length);
   const canZoomIn = points.length > 1 && currentWindow > minWindow;
@@ -536,14 +537,14 @@ export function LineChartCard({
         onPointerUp={handlePointerEnd}
         onDoubleClick={resetZoom}
       >
-        {!isLoading && !hasError && !empty && activePoint && (readoutMode === "always" || hoveredPoint) && (
+        {chartReady && activePoint && (readoutMode === "always" || hoveredPoint) && (
           <ChartHoverReadout chartMode={chartMode} point={activePoint} series={visibleSeries} volumeKey={volumeKey} isHovered={Boolean(hoveredPoint)} isLatest={activePoint === latestPoint} previousClose={previousClose} showPreviousCloseChange={showPreviousCloseChange} />
         )}
         {isLoading && <ChartMessage>Daten werden geladen...</ChartMessage>}
         {hasError && <ChartMessage tone="error">Chart-Daten konnten nicht geladen werden.</ChartMessage>}
         {empty && !hasError && <ChartMessage>Keine Zeitreihe verfügbar.</ChartMessage>}
 
-        {!isLoading && !hasError && !empty && (
+        {chartReady && (
           <svg className="size-full" preserveAspectRatio="none" role="img" viewBox={`0 0 ${canvasWidth} ${HEIGHT}`}>
             <title>{touchMode ? `${title}: Chart. Zum Ablesen und Verschieben den Interaktionsmodus aktivieren.` : `${title}: interaktiver Chart. Mausrad zoomt, Ziehen verschiebt, Doppelklick setzt zurück.`}</title>
             <rect fill="var(--panel)" height={HEIGHT} width={canvasWidth} />
@@ -750,7 +751,7 @@ export function LineChartCard({
           ))}
         </div>
       )}
-      {!hideChartTools && <ChartTools value={preferences.value} onChange={preferences.update} canLog={canLog} onExport={format=>exportChart(cardRef.current,title,caption,format)}/>}
+      {chartReady && !hideChartTools && <ChartTools value={preferences.value} onChange={preferences.update} canLog={canLog} onExport={format=>exportChart(cardRef.current,title,caption,format)}/>}
     </section>
   );
 

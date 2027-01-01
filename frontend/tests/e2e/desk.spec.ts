@@ -285,8 +285,21 @@ test("chart levels and log preferences persist and exports include a rendered ch
   await page.addInitScript(() => {
     Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
   });
+  let releasePrices!: () => void;
+  const prices = new Promise<void>(resolve => { releasePrices = resolve; });
+  await page.route("**/api/v1/chart-analysis/IBKR", async route => {
+    await prices;
+    await route.continue();
+  }, { times: 1 });
   await page.goto("/chart-analysis/IBKR");
-  await expect(page.locator("[data-chart-surface]")).toBeVisible();
+  const surface = page.locator("[data-chart-surface]");
+  try {
+    await expect(surface).toContainText("Daten werden geladen");
+    await expect(page.getByText("Chartwerkzeuge · Marken, Vorlagen & Export", { exact: true })).toHaveCount(0);
+  } finally {
+    releasePrices();
+  }
+  await expect(surface.getByRole("img")).toBeVisible();
   await page
     .getByText("Chartwerkzeuge · Marken, Vorlagen & Export", { exact: true })
     .click();
