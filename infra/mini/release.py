@@ -433,6 +433,9 @@ def replace(text):
 
 
 def start():
+    # The stateless legacy redirect can ignore SIGTERM as PID 1. Bound its stop
+    # before Compose takes down the dashboard. Workers keep their drain timeout.
+    compose(LIVE, 'stop', '--timeout', '3', 'frontend', show=True)
     compose(LIVE,'up','-d','--no-deps','--timeout','720','--no-build','--pull','never',*ALL,show=True)
 
 

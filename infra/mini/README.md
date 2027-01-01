@@ -28,7 +28,7 @@ python3 infra/mini/release.py --apply
 python3 infra/mini/release.py --status
 ```
 
-Der erste Aufruf prüft die Konfiguration, baut geänderte Quellen und testet die Rollen in einer isolierten Datenbank. Die Freigabe wartet auf freie Auftragswarteschlangen, sichert die laufende Compose-Konfiguration, aktualisiert alle Dienste und prüft Anmeldepflicht, Weiterleitung und Worker. Bei einem Fehler während der Umschaltung wird die vorherige Konfiguration wieder gestartet. Die Statusprüfung vergleicht den Quellstand und die laufenden Images.
+Der erste Aufruf prüft die Konfiguration, baut geänderte Quellen und testet die Rollen in einer isolierten Datenbank. Die Freigabe wartet auf freie Auftragswarteschlangen, sichert die laufende Compose-Konfiguration, aktualisiert alle Dienste und prüft Anmeldepflicht, Weiterleitung und Worker. Der alte Weiterleitungsdienst bekommt vor der gemeinsamen Umschaltung drei Sekunden zum Beenden. Die Worker behalten ihre bisherige Wartezeit. Bei einem Fehler während der Umschaltung wird die vorherige Konfiguration wieder gestartet. Die Statusprüfung vergleicht den Quellstand und die laufenden Images.
 
 Die lokalen Basisimages und die Testpakete im Verzeichnis `pair-test-deps` müssen vorhanden sein. Nach Änderungen an Abhängigkeiten die Basisimages und deren Prüfwerte gemeinsam aktualisieren. Das Web-Basisimage wird aus dem Projektverzeichnis mit `docker build -f infra/mini/Dockerfile.web-deps -t boerse-ux-deps:a8f420aaddee09e4 .` gebaut. Der Tag entspricht den ersten 16 Zeichen der SHA-256-Prüfsumme von `frontend/package-lock.json`. Bei Änderungen den Tag in `release.py` und `Dockerfile.web` mitführen.
 
