@@ -1,0 +1,44 @@
+.board,.price {font: 500 15px/1.4 "Market Journal Sans",sans-serif;font-variant-numeric:tabular-nums;color:var(--home-ink)}
+.board,.indices,.pair,.index,.pair section {display:grid;gap:16px;min-width:0}
+.indices {grid-template-columns:repeat(3,minmax(0,1fr))}
+.pair {grid-template-columns:minmax(0,1.62fr) minmax(280px,1fr)}
+.index,.pair section,.indices {border-radius:16px}
+.index,.pair section {background:var(--home-paper);padding:20px;gap:6px;position:relative}
+.index {grid-template-columns:1fr;align-content:start}
+.index:hover,.actions a:hover {background:var(--home-band)}
+.board h2 {font:400 32px/1.1 "Market Journal Serif",serif;margin-bottom:6px}
+.board strong {font-size:clamp(25px,2.4vw,36px);line-height:1.2;font-weight:600}
+.pair strong {font-size:clamp(26px,3vw,44px)}
+.name {text-transform:uppercase;letter-spacing:.08em;font-size:13px;margin-bottom:6px}
+.phase {font-size:13px}
+.board small,.price small {font-size:12px;color:var(--home-muted)}
+.board [data-tone=good],.price [data-tone=good]{color:var(--home-good)}
+.board [data-tone=bad],.price [data-tone=bad]{color:var(--home-bad)}
+.board [data-tone=warning]{color:var(--home-warning)}
+.spark {width:100%;height:90px}
+.index .spark {position:absolute;right:5%;top:23%;width:35%;height:34%}
+.actions {grid-template-rows:auto repeat(3,1fr)}
+.actions a {display:flex;align-items:center;gap:14px;font-size:17px;font-weight:600;min-height:48px;color:var(--mj-ma21);border-radius:8px}
+.actions svg:last-child {margin-left:auto;width:17px;color:var(--home-muted)}
+.price {display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;align-items:center}
+.price small {display:block}
+.price .spark {height:40px}
+@media(max-width:1200px){.index .spark{width:26%}.index,.pair section{padding:15px}}
+@media(max-width:760px){
+.board,.pair {grid-template-columns:100%;gap:12px}
+.indices {background:var(--home-paper);display:block;padding:4px 14px}
+.index {padding:10px 0;grid-template-columns:1.3fr 1fr .85fr;align-items:center;gap:3px;font-size:14px;border-radius:0}
+.index+.index {border-top:1px solid var(--home-rule)}
+.index strong,.name {font-size:14px;margin:0;text-transform:none;letter-spacing:0}
+.index strong,.index>span:nth-child(3){text-align:right}
+.index .spark,.index small {display:none}
+.phase {grid-column:1/-1;font-size:12px}
+.board h2 {font-size:26px;margin:0}
+.curve .spark {height:62px}
+.actions a {min-height:44px;font-size:15px}
+.pair section {gap:4px}
+.price {font-size:12px;grid-template-columns:1.5fr 1fr 1fr}
+}
+.index small:not([data-status="available"]) {display:block;grid-column:1/-1;color:var(--home-warning)}
+.actions a:hover,.pair h2 a:hover {text-decoration:underline;text-underline-offset:4px}
+@media(min-width:761px) and (max-width:1100px){.index .spark{top:29%;width:23%;height:20%}}

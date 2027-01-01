@@ -146,6 +146,59 @@ def test_performance_never_labels_a_simulation_or_a_gap_as_complete_history():
     )
 
 
+@pytest.mark.parametrize("linked", [True, False])
+def test_main_performance_uses_last_valuation_and_preserves_gaps(monkeypatch, linked):
+    from app.repositories import analysis
+    from app.schemas import PortfolioCurvePoint, PortfolioCurveResponse
+    from app.services import portfolio
+
+    days = [date(2026, 1, day) for day in range(5, 10)]
+    points = [
+        PortfolioCurvePoint(
+            date=day.isoformat(), portfolio_index=index, depot_value=nav,
+            cash=None, positions_value=None, valuation_complete=nav is not None,
+            missing_instruments=["TEST"] if nav is None else [],
+        )
+        for day, index, nav in zip(
+            days, [100, None, 120 if linked else None, 110 if linked else None, None],
+            [1000, None, 1250, 1150, None],
+        )
+    ]
+    monkeypatch.setattr(portfolio, "get_portfolio_curve", lambda **kwargs: PortfolioCurveResponse(
+        model="execution_history", source="trade_republic_transactions", data_status="limited",
+        as_of=days[-1].isoformat(), points=points,
+    ))
+    monkeypatch.setattr(desk.prices, "list_price_bars", lambda *args, **kwargs: [])
+    monkeypatch.setattr(desk, "historical_value", lambda book, ticker, quantity, day, base: {
+        days[0]: 500, days[1]: 510, days[2]: 515, days[3]: 520, days[4]: 530,
+    }[day])
+    cash_events = [
+        dict(date=day, net=amount, currency="USD", kind="deposit", raw={"source": "trade_republic_transactions"})
+        for day, amount in [(days[2], 50), (days[4], 900)] + ([] if linked else [(days[1], 20)])
+    ]
+    monkeypatch.setattr(analysis, "ledger", lambda: {"events": cash_events})
+
+    result = desk.performance(start=days[0], benchmark="SPY")
+
+    assert result["end"] == days[-1].isoformat()
+    assert result["valuation_start"] == days[0].isoformat()
+    assert result["valuation_end"] == days[3].isoformat()
+    assert (result["covered_points"], result["total_points"], result["complete"]) == (3, 5, False)
+    assert result["benchmark_return_pct"] == pytest.approx(4)
+    assert result["points"][1]["portfolio_index"] is None
+    assert result["points"][1]["missing_instruments"] == ["TEST"]
+    assert result["points"][-1].get("benchmark_index") is None
+    assert result["max_drawdown_pct"] is None
+    if linked:
+        assert result["twr_pct"] == pytest.approx(10)
+        assert result["observed_drawdown_pct"] == pytest.approx((110 / 120 - 1) * 100)
+    else:
+        assert result["twr_pct"] is None
+        assert result["observed_drawdown_pct"] is None
+    assert result["external_flow"] == (50 if linked else 70)
+    assert result["period_result"] == (100 if linked else 80)
+
+
 def test_named_lists_keep_notes_and_bulk_moves_are_atomic(memory):
     desk.save(
         "watchlists",
@@ -475,18 +528,37 @@ def test_rs_alarm_uses_selected_source_and_rejects_stale_observations(monkeypatc
     monkeypatch.setattr(
         desk, "completed_us_market_session", lambda: SimpleNamespace(date=date(2026, 10, 21))
     )
-    monkeypatch.setattr(relative_strength, "configured_rs_source", lambda: "minervini")
+    monkeypatch.setattr(relative_strength, "configured_rs_source", lambda: "csv_latest")
     requested = []
     stamp = date(2026, 10, 21)
 
-    def observation(ticker, *, source):
+    def observation(ticker, *, source, snapshot_only):
+        assert snapshot_only
         requested.append((ticker, source))
         return SimpleNamespace(date=stamp, rating=70)
 
-    monkeypatch.setattr(desk.relative_strength, "get_latest_rs_rating", observation)
+    monkeypatch.setattr(relative_strength.rs_repository, "get_latest_rs_rating", observation)
     rule = Alert(name="Stärke", ticker="NVDA", kind="rs_below", threshold=80).model_dump()
     assert desk.observe(rule)[0]
-    assert requested == [("NVDA", "minervini")]
+    assert requested == [("NVDA", "csv_latest")]
     stamp = date(2026, 10, 20)
     with pytest.raises(ValueError, match="RS-Rating fehlt"):
         desk.observe(rule)
+
+
+def test_workspace_web_push_only_obeys_rule_and_acknowledgement(memory, monkeypatch):
+    from app.services import settings, web_push
+    from app.workers.tasks import check_workspace_alerts as worker
+
+    memory["alerts"] = [dict(id="rule", enabled=True, push=True, quiet_start="00:00", quiet_end="00:00")]
+    memory["history"] = [dict(id=str(i), rule_id="rule", push_status="pending", name="Test", ticker="PRIVATE",
+                              detail="private", as_of="2026-10-21", acknowledged_at=None if i == 0 else "seen")
+                         for i in range(2)]
+    monkeypatch.setattr(desk, "evaluate_alerts", desk.state)
+    monkeypatch.setattr(settings, "get_app_settings", lambda: SimpleNamespace(pushover_enabled=False))
+    monkeypatch.setattr(web_push, "devices", lambda: [{"id": "test"}])
+    deliveries = []
+    monkeypatch.setattr(web_push, "deliver", lambda targets, kind: deliveries.append(kind) or True)
+    worker.check_workspace_alerts.run()
+    assert deliveries == ["alert"]
+    assert [row["push_status"] for row in memory["history"]] == ["sent", "skipped"]

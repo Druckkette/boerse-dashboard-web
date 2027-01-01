@@ -1,0 +1,209 @@
+.panel:global(.dashboard-section) { padding: 20px; }
+@media (min-width: 768px) {
+  .panel:global(.dashboard-section) { padding: 24px; }
+}
+
+.chapter { display: none; }
+
+.theme {
+  --home-inset: clamp(14px, 3vw, 28px);
+  --home-ink: var(--mj-ink);
+  --home-muted: var(--mj-soft);
+  --home-rule: var(--mj-rule);
+  --home-paper: var(--mj-paper);
+  --home-band: var(--mj-band);
+  --home-brand: var(--mj-brand);
+  --home-good: var(--mj-green);
+  --home-warning: var(--mj-amber);
+  --home-bad: var(--mj-red);
+}
+
+.theme :is(.panel, .disclosure, .quickChecks) {
+  min-width: 0;
+  padding: 0;
+  color: var(--home-ink);
+  background: var(--home-paper);
+  border: 1px solid var(--home-rule);
+  border-radius: 0;
+  box-shadow: none;
+  font: 400 14px/1.55 "Market Journal Sans", system-ui, sans-serif;
+}
+
+.theme .panelHeader,
+.theme .disclosure > summary {
+  align-items: center;
+  margin: 0;
+  padding: 17px var(--home-inset);
+  border-bottom: 1px solid var(--home-rule);
+}
+.theme .panelHeader > div > svg {
+  margin-top: 3px;
+  color: var(--home-brand);
+}
+.theme .panelHeader h2,
+.theme .disclosureTitle {
+  color: var(--home-ink);
+  font: 400 clamp(25px, 3vw, 34px)/1.08 "Market Journal Serif", Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.theme .panelHeader p { color: var(--home-muted); }
+.theme .chapter,
+.theme .subheading {
+  display: block;
+  margin: 0 0 5px;
+  color: var(--home-muted);
+  font: 500 11px/1.45 "Market Journal Mono", monospace;
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
+.theme .subheading svg { display: inline; margin-inline-end: 5px; }
+.theme .panelBody { min-width: 0; padding: 16px var(--home-inset) 20px; }
+.theme :is(.textLink, .textButton) { color: var(--home-brand); min-height: 44px; }
+.theme .textLink { text-underline-offset: 3px; }
+.theme .empty {
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--home-rule);
+  border-radius: 0;
+  background: var(--home-band);
+  color: var(--home-muted);
+  font-size: 13px;
+}
+
+.theme [data-tone="good"] { --home-tone: var(--home-good); }
+.theme [data-tone="warning"] { --home-tone: var(--home-warning); }
+.theme [data-tone="bad"] { --home-tone: var(--home-bad); }
+.theme [data-tone="neutral"] { --home-tone: var(--home-muted); }
+.theme .status { display: inline-flex; max-width: 100%; }
+.theme .status > span {
+  color: var(--home-tone);
+  background: transparent;
+  border-color: currentColor;
+  border-radius: 2px;
+  overflow-wrap: anywhere;
+}
+
+.theme .quickChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  align-items: center;
+  padding: 5px var(--home-inset);
+}
+.theme .quickChecks > h2 {
+  color: var(--home-ink);
+  font: 400 22px/1.1 "Market Journal Serif", Georgia, serif;
+}
+.theme .disclosure > summary { list-style: none; cursor: pointer; }
+.theme .disclosure > summary::-webkit-details-marker { display: none; }
+.theme .disclosure:not([open]) > summary { border-bottom: 0; }
+.disclosure[open] > summary > svg { transform: rotate(180deg); }
+.theme .disclosure :global(.dashboard-section) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.theme .metrics { gap: 0; border-bottom: 1px solid var(--home-rule); }
+.theme .metrics > div { min-width: 0; padding: 0 8px 12px; }
+.theme .metrics > div:first-child { padding-inline-start: 0; }
+.theme .metrics > div + div { border-inline-start: 1px solid var(--home-rule); }
+.theme :is(.metrics dd, .number) {
+  font-family: "Market Journal Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.theme .performance {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-inline-start: 2px solid var(--home-tone, var(--home-rule));
+  background: var(--home-band);
+}
+.theme .performance strong {
+  color: var(--home-tone, var(--home-ink));
+  font: 500 clamp(19px, 3vw, 26px)/1.15 "Market Journal Mono", monospace;
+  overflow-wrap: anywhere;
+}
+.theme .rowList { display: grid; gap: 0; }
+.theme .rowList > * {
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--home-rule);
+  border-radius: 0;
+  background: transparent;
+}
+.theme .rowList > a:hover { background: var(--home-band); }
+.theme .rowList > a:focus-visible { outline: 2px solid var(--home-brand); outline-offset: -2px; }
+.theme .rowList b { overflow-wrap: anywhere; }
+.theme .rank {
+  color: var(--home-brand);
+  background: var(--home-band);
+  border-radius: 0;
+  font: 500 12px "Market Journal Mono", monospace;
+}
+
+.theme .filters {
+  gap: 4px 14px;
+  padding: 4px 0;
+  border-block: 1px solid var(--home-rule);
+}
+.theme .filters button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--home-muted);
+}
+.theme .filters button[aria-pressed="true"] {
+  border-color: var(--home-brand);
+  color: var(--home-brand);
+}
+.theme :is(.filters select, .watchForm input, .watchForm button) {
+  min-height: 44px;
+  border: 1px solid var(--home-rule);
+  border-radius: 0;
+  background: var(--home-paper);
+  color: var(--home-ink);
+}
+.theme .watchForm button {
+  background: var(--home-band);
+  color: var(--home-brand);
+}
+.theme .filters input { accent-color: var(--home-brand); }
+.theme .watchGrid { gap: 0 16px; }
+.theme .watchGrid > div {
+  border: 0;
+  border-top: 1px solid var(--home-rule);
+  border-radius: 0;
+  background: transparent;
+}
+.theme .watchGrid > div:hover { background: var(--home-band); }
+.theme .recent a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--home-rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--home-brand);
+}
+
+.theme .taskList > li > a {
+  border: 0;
+  border-inline-start: 2px solid var(--home-rule);
+  border-radius: 0;
+  background: var(--home-band);
+}
+.theme .taskList > li > a[data-urgent="true"] {
+  border-inline-start-color: var(--home-warning);
+}
+.theme .dateline {color:var(--home-muted);font-size:13px;margin-bottom:14px}
+.dateline a {color:var(--home-brand)}
+.theme :is(.panel,.disclosure) {border:0;border-radius:16px}
+.theme .watchGrid {grid-template-columns:1fr}
+.theme .watchGrid > div {border:0;border-bottom:1px solid var(--home-rule)}
+@media(max-width:640px){.dateline a,.dateline p span:last-child{display:none}.theme .dateline{font-size:11px}}
+@media(max-width:640px){
+  :global(.product-shell):has(.theme) :global(.shell-tools .ui-mode-switch) {position:absolute;right:12px;top:2px;min-height:34px;padding:4px 8px}
+  :global(.product-shell):has(.theme) :global(.header-tools-compact) {width:100%}
+}

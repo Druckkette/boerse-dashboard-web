@@ -1,9 +1,12 @@
 "use client";
+import { GlossaryLabel, GlossaryField } from "@/components/ui/explanation";
+
 
 import { Banknote, ChevronDown, CircleDollarSign, Save, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { StatusChip } from "@/components/ui/status-chip";
+import { useProductUi } from "@/components/ui/ui-mode-provider";
 import { api } from "@/lib/api/client";
 import { berlinDate } from "@/lib/date";
 import { createBookingId } from "@/lib/booking-id";
@@ -15,11 +18,12 @@ import {
 } from "./trade-republic-import-panel";
 
 export function PortfolioManagementPanel({ positions }: { positions: PortfolioPosition[] }) {
+  const product = useProductUi();
   return (
     <div className="min-w-0 space-y-4">
-      <PositionSizeCalculator />
+      <PositionSizeCalculator defer={product} />
       <CollapsibleSection
-        title="Positionen, Verkäufe und Cashflows"
+        id="position-erfassen" title="Positionen, Verkäufe und Cashflows"
         description="Manuelle Depotpflege nur bei Bedarf öffnen. Das Kaufdatum steuert den Stärke-nach-Kauf-Check."
         badge={`${positions.length} Positionen`}
       >
@@ -46,21 +50,24 @@ export function PortfolioManagementPanel({ positions }: { positions: PortfolioPo
 }
 
 function CollapsibleSection({
-  title,
+  id, title,
   description,
   badge,
   children
 }: {
+  id?:string;
   title: string;
   description: string;
   badge: string;
   children: React.ReactNode;
 }) {
+  const product = useProductUi();
+  const [loaded, setLoaded] = useState(false);
   return (
-    <details className="group rounded border border-[var(--border)] bg-[var(--panel)]">
+    <details id={id} className="group rounded border border-[var(--border)] bg-[var(--panel)]" onToggle={event => { if (event.currentTarget.open) setLoaded(true); }}>
       <summary className="flex cursor-pointer list-none items-start justify-between gap-2 p-3 sm:p-5 marker:hidden">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold">{title}</h2>
+          <h2 className="text-base font-semibold"><GlossaryLabel text={title} /></h2>
           <p className="mt-1 text-sm text-[var(--muted)]">{description}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -68,7 +75,7 @@ function CollapsibleSection({
           <ChevronDown className="size-4 text-[var(--muted)] transition group-open:rotate-180" />
         </div>
       </summary>
-      <div className="min-w-0 border-t border-[var(--border)] p-2 sm:p-5">{children}</div>
+      {(!product || loaded) && <div className="min-w-0 border-t border-[var(--border)] p-2 sm:p-5">{children}</div>}
     </details>
   );
 }
@@ -378,14 +385,7 @@ function CashFlowPanel() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block text-sm">
-      <span className="mb-1 block text-[var(--muted)]">{label}</span>
-      {children}
-    </label>
-  );
-}
+const Field = GlossaryField;
 
 function invalidatePortfolio(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["home-dashboard"] });

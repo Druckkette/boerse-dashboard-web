@@ -7,6 +7,59 @@ import pytest
 from app.services import freshness
 
 
+def test_own_rs_expects_completed_session_during_open_market(monkeypatch) -> None:
+    now = datetime(2026, 11, 16, 17, tzinfo=UTC)
+    completed = date(2026, 11, 13)
+
+    class Session:
+        def __init__(self):
+            self.values = iter([completed, 5000])
+
+        def scalar(self, query):
+            assert "price_basis_version" in str(query.compile(compile_kwargs={"literal_binds": True}))
+            return next(self.values)
+
+    monkeypatch.setattr(freshness, "_configured_rs_source", lambda db: "computed")
+    monkeypatch.setattr(freshness, "_rs_universe_counts", lambda *args: (5200, 5000))
+    result = freshness._relative_strength_freshness(
+        Session(), now, freshness.ExpectedMarketSession(date=now.date(), phase="intraday"),
+    )
+    assert result.status == "fresh"
+    assert result.metadata["completed_session_as_of"] == "2026-11-13"
+    monkeypatch.setattr(freshness, "_rs_universe_counts", lambda *args: (5500, 5000))
+    assert freshness._relative_strength_freshness(
+        Session(), now, freshness.ExpectedMarketSession(date=now.date(), phase="intraday")
+    ).status == "stale"
+
+
+def test_external_rs_coverage_counts_only_rated_members_of_the_local_universe(monkeypatch) -> None:
+    session_date = date(2026, 11, 6)
+    now = datetime(2026, 11, 7, 6, tzinfo=UTC)
+
+    class Session:
+        values = iter([session_date, 5986])
+
+        def scalar(self, _query):
+            return next(self.values)
+
+    def universe_counts(_db, membership_date, source, rating_date):
+        assert membership_date == now.date()
+        assert source == "csv_latest"
+        assert rating_date == session_date
+        return 5558, 5318
+
+    monkeypatch.setattr(freshness, "_configured_rs_source", lambda _db: "csv_latest")
+    monkeypatch.setattr(freshness, "_rs_universe_counts", universe_counts)
+    result = freshness._relative_strength_freshness(
+        Session(), now, freshness.ExpectedMarketSession(date=session_date, phase="closed"),
+    )
+
+    assert result.status == "fresh"
+    assert result.metadata["coverage_ratio"] == pytest.approx(5318 / 5558)
+    assert result.metadata["outside_universe_count"] == 668
+    assert result.metadata["missing_universe_count"] == 240
+
+
 def test_freshness_reports_trend_benchmark_separately(monkeypatch) -> None:
     class FakeResult:
         def all(self):

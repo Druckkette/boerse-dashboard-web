@@ -1,12 +1,20 @@
 "use client";
+import { GlossaryText } from "@/components/ui/explanation";
 
-import { useMemo } from "react";
+
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LineChartCard } from "@/components/ui/line-chart-card";
 import type { ChartLevel, ChartMarker } from "@/components/ui/line-chart-card";
+import { useProductUi } from "@/components/ui/ui-mode-provider";
+import { useMarketRefetchInterval } from "@/features/market/query-timing";
 import { api } from "@/lib/api/client";
 import { formatNumber, formatPercent } from "@/lib/format";
 import type { PriceBarPoint, PriceRange, SellRsChartPoint } from "@/lib/types/api";
+import journal from "@/features/market/market-journal.module.css";
+import styles from "./stock-journal.module.css";
+
+const chartWindows = [63, 126, 0] as const;
 
 export function StockPricePanel({
   ticker,
@@ -15,7 +23,8 @@ export function StockPricePanel({
   levels = [],
   markers = [],
   sellRsHistory,
-  sellRsStrategy
+  sellRsStrategy,
+  analysisView = false
 }: {
   ticker: string;
   range?: PriceRange;
@@ -24,14 +33,19 @@ export function StockPricePanel({
   markers?: ChartMarker[];
   sellRsHistory?: SellRsChartPoint[];
   sellRsStrategy?: string;
+  analysisView?: boolean;
 }) {
   const clean = ticker.toUpperCase();
+  const journalView = useProductUi() && analysisView;
+  const [windowSize, setWindowSize] = useState<number>(63);
   const usesSellRs = sellRsHistory !== undefined;
   const usesSellEma = usesSellRs && sellRsStrategy === "rs_line_ema";
+  const refetchInterval = useMarketRefetchInterval();
   const query = useQuery({
     queryKey: ["stock-prices", clean, range],
     queryFn: () => api.stockPrices(clean, range),
-    staleTime: 60_000
+    staleTime: 60_000,
+    refetchInterval
   });
   const benchmarkQuery = useQuery({
     queryKey: ["stock-prices", "SPY", range],
@@ -52,17 +66,24 @@ export function StockPricePanel({
     [benchmarkQuery.data?.points, history?.points, rsHistory, usesSellRs]
   );
   const autoMarkers = useMemo(() => buildAutoMarkers(chartPoints), [chartPoints]);
-  const hasBenchmark = !usesSellRs && clean !== "SPY" && Boolean(benchmarkQuery.data?.points.length);
-  const hasRsHistory = clean !== "SPY" && rsHistory.length > 0;
+  const hasRelativeLine = clean !== "SPY" && chartPoints.some(point => point.rs != null);
+  const hasRsHistory = hasRelativeLine && rsHistory.length > 0;
+  const hasBenchmark = hasRelativeLine && !usesSellRs && !hasRsHistory;
 
-  return (
+  const chart = (
     <LineChartCard
+      key={journalView ? `${clean}:${windowSize}` : clean}
+      className={journalView ? styles.chart : undefined}
+      candleColors={journalView ? { up: "var(--journal-up)", down: "var(--journal-down)" } : undefined}
+      hideChartTools={analysisView}
+      initialVisiblePoints={journalView && windowSize ? windowSize : undefined}
+      dateTickMode={journalView ? "weekly" : "ends"}
       caption={
-        history
-          ? `${history.points.length} Tagesbars, Stand ${history.as_of}, ${formatPct(history.change_pct)} im Zeitraum${
+        history?.points.length
+          ? `Datenbasis ${history.points.length} Handelstage · Stand ${history.last_date ?? history.points.at(-1)?.date ?? history.as_of}${history.data_status === "stale" ? " (veraltet)" : history.data_status === "partial" ? " (unvollständig)" : ""}${journalView ? "" : `, ${formatPct(history.change_pct)} im Zeitraum`}${
               hasRsHistory ? ", RS-Linie aktiv" : hasBenchmark ? ", RS vs SPY aktiv" : ""
             }`
-          : "Historische OHLC-Daten aus dem Backend"
+          : history ? "Keine gültigen Kursdaten verfügbar" : "Historische OHLC-Daten aus dem Backend"
       }
       error={query.error}
       isLoading={query.isLoading}
@@ -72,19 +93,19 @@ export function StockPricePanel({
         {
           key: "ema21",
           label: "21-EMA",
-          color: "#38bdf8",
+          color: journalView ? "var(--journal-blue)" : "#38bdf8",
           formatter: (value) => `${formatNumber(value, 2)} ${history?.currency ?? "USD"}`
         },
         {
           key: "sma50",
           label: "50-SMA",
-          color: "#fbbf24",
+          color: journalView ? "var(--journal-alert)" : "#fbbf24",
           formatter: (value) => `${formatNumber(value, 2)} ${history?.currency ?? "USD"}`
         },
         {
           key: "sma200",
           label: "200-SMA",
-          color: "#c084fc",
+          color: journalView ? "var(--journal-violet)" : "#c084fc",
           formatter: (value) => `${formatNumber(value, 2)} ${history?.currency ?? "USD"}`
         }
       ]}
@@ -96,20 +117,20 @@ export function StockPricePanel({
               {
                 key: "rs",
                 label: "RS vs SPY",
-                color: "#f472b6",
+                color: journalView ? "var(--journal-violet)" : "#f472b6",
                 formatter: (value) => value.toFixed(usesSellRs ? 4 : 2)
               },
               {
                 key: usesSellRs && !usesSellEma ? "rsSma21" : "rsEma21",
                 label: usesSellRs && !usesSellEma ? "RS 21-SMA" : "RS 21-EMA",
-                color: "#38bdf8",
+                color: journalView ? "var(--journal-blue)" : "#38bdf8",
                 formatter: (value) => value.toFixed(usesSellRs ? 4 : 2)
               },
               ...(usesSellEma ? [{ key: "rsEma34", label: "RS 34-EMA", color: "#fb923c", formatter: (value: number) => value.toFixed(4) }] : []),
               {
                 key: usesSellRs && !usesSellEma ? "rsSma50" : "rsEma50",
                 label: usesSellRs && !usesSellEma ? "RS 50-SMA" : "RS 50-EMA",
-                color: "#fbbf24",
+                color: journalView ? "var(--journal-alert)" : "#fbbf24",
                 formatter: (value) => value.toFixed(usesSellRs ? 4 : 2)
               }
             ]
@@ -118,7 +139,7 @@ export function StockPricePanel({
                 {
                   key: "rs",
                   label: "RS vs SPY",
-                  color: "#f472b6",
+                  color: journalView ? "var(--journal-violet)" : "#f472b6",
                   formatter: (value) => value.toFixed(1)
                 }
               ]
@@ -143,6 +164,15 @@ export function StockPricePanel({
       title={`${clean} ${title}`}
     />
   );
+  if (!journalView) return chart;
+  return <div className={`${journal.journal} ${styles.chartPanel}`}>
+    <div className={styles.chartOptions} role="group" aria-label="Chartzeitraum">
+      <span className={journal.eyebrow}>Chartzeitraum</span>
+      {chartWindows.map(size => <button key={size} type="button" aria-pressed={windowSize === size} onClick={() => setWindowSize(size)}>{size ? `${size} Handelstage` : "1 Jahr"}</button>)}
+    </div>
+    {chart}
+    <p className={`${journal.muted} ${styles.chartNote}`}><GlossaryText text={"Kerzen zeigen Eröffnung, Hoch, Tief und Schluss. Der Volumenbereich zeigt die gehandelte Stückzahl. Eine steigende RS-Linie zeigt relative Stärke gegenüber SPY."} /></p>
+  </div>;
 }
 
 function buildTechnicalOverlayPoints(
@@ -154,7 +184,7 @@ function buildTechnicalOverlayPoints(
   const closes = points.map((point) => point.close);
   const volumes = points.map((point) => point.volume);
   const ema21 = ema(closes, 21);
-  const rsVsSpy = buildRelativeStrength(points, benchmarkPoints);
+  const rsVsSpy = usesSellRs || rsHistory.length > 0 ? [] : buildRelativeStrength(points, benchmarkPoints);
   const rsByDate = new Map(rsHistory.map((point) => [point.date, point]));
   return points.map((point, index) => {
     const rsPoint = rsByDate.get(point.date);
@@ -164,7 +194,7 @@ function buildTechnicalOverlayPoints(
       sma50: sma(closes, index, 50),
       sma200: sma(closes, index, 200),
       volumeSma21: nullableSma(volumes, index, 21),
-      rs: rsPoint?.rs ?? (usesSellRs ? null : rsVsSpy[index]),
+      rs: rsPoint?.rs ?? rsVsSpy[index] ?? null,
       rsEma21: rsPoint?.rs_ema21 ?? null,
       rsEma34: rsPoint?.rs_ema34 ?? null,
       rsEma50: rsPoint?.rs_ema50 ?? null,

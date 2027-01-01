@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { LineChartCard } from "@/components/ui/line-chart-card";
@@ -79,7 +81,7 @@ export function VolatilityPanel() {
         {(volatility?.status_cards ?? []).map((item) => (
           <div key={item.title} className={["rounded border border-l-4 bg-[var(--panel)] p-4", cardClass(item.tone)].join(" ")}>
             <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="text-xs uppercase text-[var(--muted)]">{item.title}</div>
+              <div className="text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={item.title} /></div>
               <StatusChip tone={item.tone}>{item.status}</StatusChip>
             </div>
             <div className="text-sm leading-5 text-[var(--text)]">{item.detail}</div>

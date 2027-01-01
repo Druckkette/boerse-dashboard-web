@@ -155,7 +155,7 @@ def bootstrap_market_data(self, job_id: str | None = None, payload: dict | None 
             breadth_result = refresh_market_breadth(
                 tickers=universe_tickers,
                 universe=universe_key,
-                lookback_days=breadth_lookback_days,
+                lookback_days=breadth_lookback_days, job_id=job.job_id,
             )
             result["breadth"] = _compact_step_result(breadth_result)
             result["steps"].append("breadth")
@@ -176,14 +176,13 @@ def bootstrap_market_data(self, job_id: str | None = None, payload: dict | None 
                 job.job_id,
                 progress=84,
                 step="Relative Stärke berechnen",
-                message=f"RS-Ratings werden gegen {benchmark_ticker} aus gecachten Kursen berechnet.",
+                message="RS-Ratings werden mit der zentral festgelegten Quelle aktualisiert.",
                 result=result,
             )
             rs_result = refresh_relative_strength_ratings(
                 tickers=universe_tickers,
                 benchmark_ticker=benchmark_ticker,
                 lookback_days=rs_lookback_days,
-                source=payload.get("rating_source"),
             )
             result["relative_strength"] = _compact_step_result(rs_result)
             result["steps"].append("relative_strength")
@@ -223,13 +222,16 @@ def bootstrap_market_data(self, job_id: str | None = None, payload: dict | None 
         result["ok"] = bool(price_result.get("success_count")) and not breadth_result.get("skipped")
         result["partial"] = (
             bool(price_result.get("failure_count"))
-            or bool(rs_result.get("skipped"))
-            or bool(monitor_result.get("skipped"))
+            or not result["ok"] or bool(breadth_result.get("partial"))
+            or bool(assessment_result.get("partial")) or assessment_result.get("ok") is False
+            or bool(rs_result.get("skipped")) or rs_result.get("ok") is False
+            or (bool(monitor_result.get("skipped")) and monitor_result.get("reason") not in {"no portfolio", "no_open_positions", "no_positions"})
             or bool(monitor_result.get("partial"))
         )
         message = "Marktdaten vollständig initialisiert." if is_initial else "Marktdaten aktualisiert."
         if result["partial"]:
-            message += " Einzelne optionale Teile wurden übersprungen oder teilweise geladen."
+            result["ok"] = False
+            message = breadth_result.get("reason") or "Marktdaten nur teilweise aktualisiert. Teilergebnisse prüfen."
         job_repository.mark_done(job.job_id, result=result, message=message)
         return result
     except JobCancelled:

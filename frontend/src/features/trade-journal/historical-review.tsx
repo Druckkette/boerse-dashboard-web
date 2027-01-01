@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useState } from "react";
 import { LineChartCard } from "@/components/ui/line-chart-card";
@@ -34,7 +36,7 @@ export function HistoricalSignals({ assessment, sellAssessment }: { assessment: 
     <p className="text-sm text-[#687386]">Auch Kriterien ohne formale Warnstufe und Punkteabzüge werden sichtbar. Eine fehlende Datenbasis bedeutet keine Entwarnung.</p>
     <div className="grid gap-3 lg:grid-cols-2">{Object.entries(categoryLabels).map(([category, label]) => {
       const items = checks.filter((check) => check.category === category && (showAll || check.passed === false));
-      return <div key={category} className="rounded-xl border border-slate-200 p-4"><h4 className="mb-3 font-semibold text-[#172033]">{label}</h4>{items.length ? <ul className="space-y-3">{items.map((check, index) => <SignalRow key={index} label={String(check.label)} detail={String(check.detail || "")} badge={check.passed === true ? "Erfüllt" : check.severity === "critical" ? "Kritisches Kriterium" : check.severity === "warning" ? "Warnkriterium" : "Nicht erfüllt / nicht belegbar"} tone={check.passed === true ? "good" : "warning"} />)}</ul> : <p className="text-sm text-slate-500">{checks.some((check) => check.category === category) ? "Keine Auffälligkeit in den gespeicherten Prüfungen." : "Keine damaligen Prüfungen gespeichert."}</p>}</div>;
+      return <div key={category} className="rounded-xl border border-slate-200 p-4"><h4 className="mb-3 font-semibold text-[#172033]"><GlossaryLabel text={label} /></h4>{items.length ? <ul className="space-y-3">{items.map((check, index) => <SignalRow key={index} label={String(check.label)} detail={String(check.detail || "")} badge={check.passed === true ? "Erfüllt" : check.severity === "critical" ? "Kritisches Kriterium" : check.severity === "warning" ? "Warnkriterium" : "Nicht erfüllt / nicht belegbar"} tone={check.passed === true ? "good" : "warning"} />)}</ul> : <p className="text-sm text-slate-500">{checks.some((check) => check.category === category) ? "Keine Auffälligkeit in den gespeicherten Prüfungen." : "Keine damaligen Prüfungen gespeichert."}</p>}</div>;
     })}</div>
     <div className="rounded-xl border border-slate-200 p-4"><h4 className="mb-3 font-semibold text-[#172033]">Negatives Chartverhalten</h4><ul className="grid gap-4 md:grid-cols-2">{negativeStates.filter((signal) => showAll || signal.active === true || signal.available !== true).map((signal, index) => <SignalRow key={index} label={String(signal.label)} detail={String(signal.detail || "")} badge={signal.available !== true ? "Nicht belegbar" : signal.active === true ? "Aktiv" : "Nicht aktiv"} tone={signal.available !== true ? "neutral" : signal.active === true ? "warning" : "good"} />)}</ul>{!negativeStates.length && <p className="text-sm text-slate-500">Keine damaligen Chart-Prüfungen gespeichert.</p>}{negativeStates.length > 0 && !active.length && !missing.length && !showAll && <p className="text-sm text-slate-500">Keine aktive Warnung in den {negativeStates.length} belegten Chart-Prüfungen.</p>}</div>
     {Array.isArray(assessment.warnings) && assessment.warnings.length > 0 && <details className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><summary className="cursor-pointer font-semibold">Zusammenfassende Aktienhinweise ({assessment.warnings.length})</summary><ul className="mt-3 list-disc space-y-2 pl-5">{assessment.warnings.map((warning, index) => <li key={index}>{String(warning)}</li>)}</ul></details>}
@@ -43,7 +45,7 @@ export function HistoricalSignals({ assessment, sellAssessment }: { assessment: 
 }
 
 function SignalRow({ label, detail, badge, tone }: { label: string; detail: string; badge: string; tone: "good" | "warning" | "neutral" }) {
-  return <li className="list-none text-sm"><div className="flex flex-wrap items-start gap-2"><span className="font-semibold text-[#304052]">{label}</span><span className={`rounded px-1.5 py-0.5 text-[11px] ${tone === "good" ? "bg-teal-50 text-teal-800" : tone === "warning" ? "bg-amber-50 text-amber-900" : "bg-slate-100 text-slate-600"}`}>{badge}</span></div><p className="mt-1 leading-5 text-[#687386]">{detail}</p></li>;
+  return <li className="list-none text-sm"><div className="flex flex-wrap items-start gap-2"><span className="font-semibold text-[#304052]"><GlossaryLabel text={label} /></span><span className={`rounded px-1.5 py-0.5 text-[11px] ${tone === "good" ? "bg-teal-50 text-teal-800" : tone === "warning" ? "bg-amber-50 text-amber-900" : "bg-slate-100 text-slate-600"}`}>{badge}</span></div><p className="mt-1 leading-5 text-[#687386]">{detail}</p></li>;
 }
 
 const componentLabels: Record<string, string> = {

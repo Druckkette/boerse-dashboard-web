@@ -13,6 +13,7 @@ from app.reports.model import InvestmentReport, ReportSection
 from app.services.fx import cached_currency_usd_factor
 from app.services.portfolio import get_buy_strength_assessment
 from app.services.prices import get_price_history
+from app.services.market import get_market_overview
 from app.services.relative_strength import get_relative_strength_for_ticker
 from app.services.sec13f import get_institutional_13f_for_ticker
 from app.services.stocks import get_stock_assessment
@@ -78,6 +79,9 @@ def collect_report(ticker: str, trade_id: str | None = None) -> InvestmentReport
         notices.append("Historischer Report: Bewertungen und Kurse stammen aus dem gespeicherten "
                        "Trade-Snapshot. Unternehmensstammdaten entsprechen dem heutigen Stand.")
     else:
+        # Match the live API's confirmed recalculation rather than an old worker
+        # snapshot. Historical trade reports above retain their archived context.
+        market_data = optional("Marktumfeld", lambda: get_market_overview(ticker="^GSPC"))
         assessment = optional("Aktienbewertung", lambda: get_stock_assessment(ticker))
         prices = optional("Kursverlauf", lambda: get_price_history(ticker))
         rows = optional("Position", portfolio.list_open_positions)

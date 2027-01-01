@@ -1,16 +1,16 @@
 import { test, expect } from "@playwright/test";
 
-test("beta home and navigation contain only the seven public destinations", async ({ page }) => {
+test("beta home and navigation contain the analysis destinations and glossary", async ({ page }) => {
   const calls: string[] = [];
   page.on("request", request => { if (request.url().includes("/api/v1/")) calls.push(new URL(request.url()).pathname); });
   await page.goto("/");
   await expect(page.getByText("Top-3-Aktien des Tages")).toBeVisible();
-  await expect(page.locator("aside nav a")).toHaveCount(7);
+  await expect(page.locator("aside nav a")).toHaveCount(8);
   await expect(page.locator("aside")).not.toContainText("Portfolio");
   await expect(page.locator("aside")).not.toContainText("Settings");
   await expect(page.getByText("Mein Depot")).toHaveCount(0);
   expect(calls.every(path => path === "/api/v1/beta/home")).toBeTruthy();
-  for (const path of ["/market", "/sectors", "/industry-groups", "/stocks", "/sell-check", "/chart-analysis"]) {
+  for (const path of ["/market", "/sectors", "/industry-groups", "/stocks", "/sell-check", "/chart-analysis", "/glossary"]) {
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
     await expect(page.locator("aside nav")).toBeVisible();
@@ -28,7 +28,7 @@ test("stock comparison renders projected beta rows and missing-data warnings wit
   const reply = await response;
   expect(reply.status()).toBe(200);
   expect(await reply.json()).not.toHaveProperty("missing_tickers");
-  const panel = page.locator("section").filter({ has: page.getByRole("button", { name: /^Aktienvergleich/ }) });
+  const panel = page.getByRole("button", { name: /^Aktienvergleich/ }).locator("..");
   await expect(panel.locator("table").first().locator("tbody tr")).toHaveCount(5);
   await expect(panel).toContainText("Kursdaten fehlen oder sind zu kurz für: GOOGL.");
   for (const name of ["Technisch", "Fundamental", "Gleitende Durchschnitte", "Chartverhalten", "Gesamtscore"]) {

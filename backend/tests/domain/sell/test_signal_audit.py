@@ -186,14 +186,12 @@ def test_wro73_global_default_and_stock_override_round_trip(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
     values, manuals = {}, {}
-    def save_settings(new):
-        values.update(new)
-        return dict(values)
+    from contextlib import nullcontext
     def save_manual(manual):
         manuals[manual.ticker] = manual
         return manual
     monkeypatch.setattr(settings_service.settings_repository, 'read_settings', lambda: dict(values))
-    monkeypatch.setattr(settings_service.settings_repository, 'write_settings', save_settings)
+    monkeypatch.setattr(settings_service.settings_repository, "edit_settings", lambda: nullcontext(values))
     monkeypatch.setattr(service.portfolio_repository, 'list_open_positions', fixture_positions)
     monkeypatch.setattr(service.prices_repository, 'list_price_bars', fixture_price_bars)
     monkeypatch.setattr(sell_state, 'get_manual_input', lambda ticker: manuals.get(ticker))

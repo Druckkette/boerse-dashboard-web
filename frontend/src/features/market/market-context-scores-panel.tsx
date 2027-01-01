@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
@@ -45,7 +47,7 @@ function ContextScoreRow({ item }: { item: MarketContextScore }) {
   return <article className={styles.score} aria-label={`${item.title} Informationsscore`}>
     <details>
       <summary className={styles.scoreSummary} aria-label={`${item.title}: Beiträge & Regeln`}>
-        <span className={styles.scoreName}>{item.title}</span>
+        <span className={styles.scoreName}><GlossaryLabel text={item.title} /></span>
         <ScoreBar score={item.score} label={`${item.title} Score`} />
         <span className={styles.scoreNumber}>{marketNumber(item.score)}</span>
         <span className={styles.scoreStatus}>{item.status}</span>
@@ -57,7 +59,7 @@ function ContextScoreRow({ item }: { item: MarketContextScore }) {
         {item.data_status !== "complete" ? <p>{item.score == null ? "Gesamtwert nicht bewertbar" : "Teilweise bewertbar"} · Bewertete Beiträge {marketNumber(item.coverage_pct)} %</p> : null}
         <p>Unterscore = gewichteter Mittelwert der bewertbaren Kriterien. Für die Kennzahl zählt jedes Gruppengewicht nur im Umfang seiner verfügbaren Beiträge. Fehlende Beiträge erhalten keinen Malus; bei weniger als 50 % bewertbarer Gewichtung bleibt der Gesamtwert offen.</p>
         {item.subscores.map(sub => <section key={sub.key} className={styles.subscore}>
-          <div className={styles.subscoreHead}><h3><strong>{sub.label}</strong></h3><span>{sub.weight ? `${marketNumber(sub.weight)} % Gewicht` : "Nur Information"} · {marketNumber(sub.score)} / 100</span></div>
+          <div className={styles.subscoreHead}><h3><strong><GlossaryLabel text={sub.label} /></strong></h3><span>{sub.weight ? `${marketNumber(sub.weight)} % Gewicht` : "Nur Information"} · {marketNumber(sub.score)} / 100</span></div>
           {sub.weight > 0 ? <ScoreBar score={sub.score} label={`${item.title}: ${sub.label}`} /> : null}
           {sub.data_status !== "complete" ? <p className={styles.phaseNote}>{sub.score == null ? "Nicht bewertbar" : "Teilwerte fehlen"}</p> : null}
           {sub.criteria.map(criterion => <CriterionContribution key={criterion.id} item={criterion} />)}
@@ -70,9 +72,9 @@ function ContextScoreRow({ item }: { item: MarketContextScore }) {
 function CriterionContribution({ item }: { item: MarketScoreCriterion }) {
   const label = item.evaluation === "missing" ? "Nicht bewertbar" : item.evaluation === "info" ? "Nur Information" : item.evaluation === "not_applicable" ? "Aktuell nicht anwendbar" : `${marketNumber(item.score)} / 100`;
   return <div className={styles.criterion}>
-    <strong>{item.id} · {item.label}</strong>
+    <strong>{item.id} · <GlossaryLabel text={item.label} explanation={[item.rule, item.explanation].filter(Boolean).join(" ")} /></strong>
     <p>{item.value}</p>
-    <div className={styles.criterionMeta}><span>Gewicht {marketNumber(item.weight)}</span><span>{label}</span></div>
+    <div className={styles.criterionMeta}><span>Gewicht {marketNumber(item.weight)}</span><span><GlossaryLabel text={label} /></span></div>
     {item.contribution != null ? <p>Anteil am Unterscore: {marketNumber(item.contribution)} Punkte</p> : null}
     <p>{item.rule}</p>
     {item.explanation ? <p>{item.explanation}</p> : null}

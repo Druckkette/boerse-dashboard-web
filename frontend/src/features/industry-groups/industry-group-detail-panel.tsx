@@ -1,9 +1,12 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { LineChartCard } from "@/components/ui/line-chart-card";
+import journal from "@/components/ui/journal-shell.module.css";
 import { api } from "@/lib/api/client";
 import type { IndustryGroupStockRow } from "@/lib/types/api";
 
@@ -95,8 +98,8 @@ export function IndustryGroupDetailPanel({ groupCode }: { groupCode: string }) {
           caption={`Industry Group vs. ${group.benchmark_ticker}`}
           points={chartPoints}
           series={[
-            { key: "group_index", label: "Industry Group", color: "#0f766e", formatter: (value) => value.toFixed(1) },
-            { key: "benchmark_index", label: group.benchmark_ticker, color: "#94a3b8", formatter: (value) => value.toFixed(1) }
+            { key: "group_index", label: "Industry Group", color: "var(--teal)", formatter: (value) => value.toFixed(1) },
+            { key: "benchmark_index", label: group.benchmark_ticker, color: "var(--blue)", formatter: (value) => value.toFixed(1) }
           ]}
           hideTextHeader
         />
@@ -132,15 +135,15 @@ export function IndustryGroupDetailPanel({ groupCode }: { groupCode: string }) {
             </select>
           </label>
         </div>
-        <div className="overflow-x-auto">
+        <div className={journal.tableScroll} role="region" aria-label="Aktienranking der Branche" tabIndex={0}>
           <table className="w-full min-w-[1120px] text-left text-sm">
             <thead className="border-y border-[#e3e8ef] bg-[#f6f8fb] text-xs text-[#687386]"><tr>
-              {["Rank", "Aktie", "Score", "Stock RS", "Fund.", "Chart", "MA", "1D", "1W", "1M", "3M", "6M", "12M", "Kurs", "Issuer"].map((label) => <th key={label} className="px-3 py-3 font-medium">{label}</th>)}
+              {["Rank", "Aktie", "Score", "Stock RS", "Fund.", "Chart", "MA", "1D", "1W", "1M", "3M", "6M", "12M", "Kurs", "Issuer"].map((label) => <th key={label} scope="col" data-journal-column={label === "Aktie" || undefined} className="px-3 py-3 font-medium"><GlossaryLabel text={label} /></th>)}
             </tr></thead>
             <tbody>
               {members.map((item) => <tr key={item.ticker} className="border-b border-[#eef2f6] last:border-0 hover:bg-[#f9fbfc]">
                 <td className="px-3 py-3 font-semibold">#{item.group_rank}</td>
-                <td className="px-3 py-3"><Link href={`/stocks/${encodeURIComponent(item.ticker)}`} className="font-semibold text-[#0f766e] hover:underline">{item.ticker}</Link><div className="max-w-56 truncate text-xs text-[#687386]">{item.name}</div></td>
+                <th scope="row" data-journal-column className="px-3 py-3 font-normal"><Link href={`/stocks/${encodeURIComponent(item.ticker)}`} className="font-semibold text-[#0f766e] hover:underline">{item.ticker}</Link><div className="max-w-56 truncate text-xs text-[#687386]">{item.name}</div></th>
                 <td className="px-3 py-3">{item.overall_score ?? "–"}</td>
                 <td className="px-3 py-3">{item.stock_rs ?? "–"}</td>
                 <td className="px-3 py-3">{item.fundamental_score ?? "–"}</td>
@@ -164,7 +167,7 @@ export function IndustryGroupDetailPanel({ groupCode }: { groupCode: string }) {
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-  return <div className="min-w-28 rounded-[10px] border border-[#e3e8ef] bg-[#f9fbfc] p-3"><div className="text-xs text-[#687386]">{label}</div><div className="mt-1 font-semibold text-[#172033]">{value}</div></div>;
+  return <div className="min-w-28 rounded-[10px] border border-[#e3e8ef] bg-[#f9fbfc] p-3"><div className="text-xs text-[#687386]"><GlossaryLabel text={label} /></div><div className="mt-1 font-semibold text-[#172033]">{value}</div></div>;
 }
 
 function rankLabel(group: {
@@ -179,7 +182,7 @@ function rankLabel(group: {
 }
 
 function ReturnTile({ label, value, excess }: { label: string; value?: number | null; excess?: number | null }) {
-  return <div className="rounded-[10px] border border-[#e3e8ef] p-3"><div className="text-xs text-[#687386]">{label}</div><div className={`mt-1 text-lg font-semibold ${typeof value === "number" && value >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{pct(value)}</div><div className="mt-1 text-xs text-[#687386]">vs. Benchmark {pct(excess)}</div></div>;
+  return <div className="rounded-[10px] border border-[#e3e8ef] p-3"><div className="text-xs text-[#687386]"><GlossaryLabel text={label} /></div><div className={`mt-1 text-lg font-semibold ${typeof value === "number" && value >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{pct(value)}</div><div className="mt-1 text-xs text-[#687386]">vs. Benchmark {pct(excess)}</div></div>;
 }
 
 function TopStock({ item }: { item: IndustryGroupStockRow }) {

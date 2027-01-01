@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from app.data_sources.yfinance_client import probe_daily_price_symbol
 from app.data_sources.nasdaq_trader import fetch_us_common_stock_universe
 from app.domain.market.constants import DEFAULT_MARKET_UNIVERSE_TICKERS
 from app.repositories import jobs as job_repository
 from app.repositories import universes as universe_repository
+from app.services.market_calendar import completed_us_market_session
 from app.schemas import (
     UniverseStatusResponse,
     UniverseSymbolMappingItem,
@@ -42,7 +43,7 @@ def get_universe_status(key: str = "us_common_stocks") -> UniverseStatusResponse
 
 
 def refresh_us_common_stock_universe() -> dict:
-    fetched = fetch_us_common_stock_universe()
+    fetched = fetch_us_common_stock_universe(minimum_as_of=completed_us_market_session().date)
     row = universe_repository.upsert_universe_members(
         key=fetched.key,
         name=fetched.name,
@@ -50,6 +51,7 @@ def refresh_us_common_stock_universe() -> dict:
         tickers=fetched.tickers,
         metadata=fetched.metadata,
         instruments=fetched.instruments,
+        effective_on=date.fromisoformat(fetched.metadata["listing_date"]),
     )
     return {
         "ok": True,

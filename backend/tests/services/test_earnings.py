@@ -72,3 +72,26 @@ def test_nasdaq_missing_uses_yahoo_before_fmp(monkeypatch) -> None:
     result = earnings.refresh_earnings_calendar(api_key="key")
     assert result["source"] == "yfinance"
     assert result["records_written"] == 1
+
+
+def test_historical_gap_supplements_yahoo_without_claiming_complete_coverage(monkeypatch):
+    from app.repositories import portfolio
+    from app.services import workspace
+    day = date.today() - timedelta(days=2)
+
+    def outage(**kwargs):
+        kwargs["failures_out"].append(day.isoformat())
+        raise RuntimeError("timeout")
+
+    monkeypatch.setattr(earnings, "fetch_nasdaq_earnings_calendar", outage)
+    monkeypatch.setattr(portfolio, "list_open_positions", lambda: [SimpleNamespace(ticker="AAPL")])
+    monkeypatch.setattr(workspace, "get_workspace_state", lambda: SimpleNamespace(watchlist=[], recent_tickers=[]))
+    monkeypatch.setattr(earnings, "fetch_yfinance_earnings_calendar", lambda **kwargs: [
+        EarningsCalendarEntry("AAPL", date.today(), None, "", None, None, None, None, "yfinance", {})])
+    monkeypatch.setattr(earnings, "fetch_fmp_earnings_calendar", lambda **kwargs: [
+        EarningsCalendarEntry("ABC", day, None, "", None, None, None, None, "fmp", {})])
+    monkeypatch.setattr(earnings.earnings_repository, "replace_earnings_window", lambda rows, **kwargs: len(rows))
+    monkeypatch.setattr(earnings.earnings_repository, "upsert_earnings_events", lambda rows: len(rows))
+    result = earnings.refresh_earnings_calendar(api_key="test")
+    assert result["partial"] and result["historical_fmp_records"] == 1
+    assert result["records_written"] == 2

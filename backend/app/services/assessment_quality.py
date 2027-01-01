@@ -1,19 +1,23 @@
 from datetime import date, timedelta
 
 from app.services.freshness import _required_13f_period
-from app.services.market_calendar import expected_us_market_session, previous_us_market_session_date
+from app.services.market_calendar import completed_us_market_session, expected_us_market_session, previous_us_market_session_date
 from app.domain.stocks.instrument_type import required_histories, inapplicable_reason
 
 
 def dependency_quality(fundamentals: dict, institutional: dict, rs: dict, *, today: date | None = None) -> dict[str, dict]:
     today = today or date.today()
     required_period = _required_13f_period(today)[0]
-    expected_session = expected_us_market_session().date
-    rs_date = previous_us_market_session_date(expected_session) if rs.get("source") != "computed" else expected_session
+    completed_session = completed_us_market_session().date
+    rs_date = (
+        previous_us_market_session_date(expected_us_market_session().date)
+        if rs.get("source") == "csv_latest"
+        else completed_session
+    )
 
     def state(value, minimum):
         try:
-            return "fresh" if date.fromisoformat(str(value)) >= minimum else "stale"
+            return "fresh" if minimum <= date.fromisoformat(str(value)) <= today else "stale"
         except (ValueError, TypeError):
             return "missing"
 
@@ -41,8 +45,13 @@ def dependency_quality(fundamentals: dict, institutional: dict, rs: dict, *, tod
     return {
         "fundamentals": {"status": fundamental_status, "as_of": fundamentals.get("as_of"), "label": "Fundamental-Cache", "expected": report_state.get("expected_period")},
         "institutional": {"status": state(institutional.get("report_period"), required_period), "as_of": institutional.get("report_period"), "expected": required_period.isoformat(), "label": "13F-Berichtsperiode"},
-        "rs": {"status": state(rs.get("as_of"), rs_date), "as_of": rs.get("as_of"), "label": "RS-Rating"},
-        "rs_line": {"status": state(rs.get("line_as_of"), expected_session) if rs.get("ema21") is not None and rs.get("rs_line_last") is not None else "missing", "as_of": rs.get("line_as_of"), "label": "RS-Linie"},
+        "rs": {"status": "stale" if rs.get("invalid_rating") else state(rs.get("as_of"), rs_date), "as_of": rs.get("as_of"),
+               "expected": rs_date.isoformat(), "label": "RS-Rating", "source": rs.get("source")},
+        "rs_line": {
+            "status": state(rs.get("line_as_of"), completed_session)
+            if rs.get("ema21") is not None and rs.get("rs_line_last") is not None else "missing",
+            "as_of": rs.get("line_as_of"), "expected": completed_session.isoformat(), "label": "RS-Linie",
+        },
         "histories": {"status": "fresh" if histories_complete else "missing", "as_of": fundamentals.get("as_of"),
                       "label": "Fundamentalkriterium für diesen Wertpapiertyp nicht anwendbar" if inapplicable_reason(instrument_type)
                       else "EPS-/Umsatz-Jahreshistorien" if instrument_type == "foreign_private_issuer"

@@ -45,6 +45,11 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 async function forwardToBackend(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
   const beta = isBetaMode();
+  const members = process.env.APP_MEMBERS === "1";
+  if (members && (!process.env.APP_PUBLIC_ORIGIN || process.env.API_INTERNAL_BASE_URL !== "http://member-api:8000"
+      || path.some(part => !part || part==="." || part===".." || /[\\/]/.test(part)))) {
+    return Response.json({detail:"Ungültige Anfrage."},{status:403});
+  }
   if (beta && !betaAuthorized(request.headers)) return betaDenied();
   if (!beta && !isAuthorized(request)) return unauthorizedResponse();
   if (beta && (!betaApiAllowed(request.method, path.join("/"), request.nextUrl.search)
@@ -65,7 +70,7 @@ async function forwardToBackend(request: NextRequest, context: RouteContext) {
           const part = await reader.read();
           if (part.done) break;
           length += part.value.length;
-          if (length > (beta ? 4096 : 16 * 1024 * 1024)) {
+          if (length > (beta || (members && path[0]==="account") ? 4096 : 16 * 1024 * 1024)) {
             await reader.cancel();
             return Response.json({ detail: "Anfrage zu groß" }, { status: 413 });
           }
@@ -90,7 +95,7 @@ async function forwardToBackend(request: NextRequest, context: RouteContext) {
       cache: "no-store"
     });
   } catch (error) {
-    if (beta) return Response.json({ detail: "Beta-Daten derzeit nicht verfügbar" }, { status: 502 });
+    if (beta || members) return Response.json({ detail: "Dashboard derzeit nicht verfügbar" }, { status: 502 });
     return Response.json(
       {
         detail: "Backend service is currently unavailable",
@@ -143,6 +148,14 @@ function forwardedHeaders(headers: Headers, beta: boolean) {
   headers.forEach((value, key) => {
     const lower = key.toLowerCase();
     if (lower === "forwarded" || lower.startsWith("x-forwarded-") || lower === "x-real-ip") return;
+    if (process.env.APP_MEMBERS === "1") {
+      if (["content-type","accept","x-member-context","x-beta-capability"].includes(lower)) nextHeaders.set(key,value);
+      if (lower === "cookie") {
+        const token = value.match(/(?:^|;\s*)__Host-bob-session=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
+        if (token) nextHeaders.set("cookie","__Host-bob-session="+token);
+      }
+      return;
+    }
     if (beta ? ["content-type", "accept", "x-beta-capability"].includes(lower)
       : !HOP_BY_HOP_HEADERS.has(lower) && !lower.startsWith("x-beta-") && lower !== "x-role") {
       nextHeaders.set(key, value);

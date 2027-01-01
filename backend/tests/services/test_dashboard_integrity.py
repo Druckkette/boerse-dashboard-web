@@ -28,7 +28,7 @@ def test_fx_historical_conversion_uses_only_observations_before_execution(monkey
 def test_manual_sale_allocates_buy_fees_and_keeps_native_currency():
     buy = SimpleNamespace(price=100, shares=10, currency="EUR", portfolio_snapshot_json={"fees": 10})
     assert trade_journal._manual_native_result(buy, price=120, shares=4, currency="EUR", fees=2, tax=3) == 71
-    assert trade_journal._realized_pnl(buy, price=120, shares=4, currency="EUR", fees=2, tax=3, on=date(2025, 1, 3)) == (71, 20)
+    assert trade_journal._realized_pnl(buy, price=120, shares=4, currency="EUR", fees=2, tax=3, on=date(2025, 1, 3)) == (71, round(100 * (480 - 2 - 3 - 404) / 404, 2))
     with pytest.raises(ValueError, match="währung"):
         trade_journal._manual_native_result(buy, price=120, shares=4, currency="USD")
     with pytest.raises(ValueError, match="Kaufmenge"):
@@ -39,7 +39,7 @@ def test_failed_settings_write_and_read_cannot_report_success(monkeypatch):
     monkeypatch.setattr(settings.settings_repository, "read_settings", lambda: {})
     def unavailable(*args):
         raise SettingsRepositoryUnavailable("offline")
-    monkeypatch.setattr(settings.settings_repository, "write_settings", unavailable)
+    monkeypatch.setattr(settings.settings_repository, "edit_settings", unavailable)
     with pytest.raises(SettingsRepositoryUnavailable):
         settings.update_app_settings(SettingsPatch(atr_threshold=2))
     monkeypatch.setattr(settings.settings_repository, "read_settings", unavailable)

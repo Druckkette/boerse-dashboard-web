@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -33,8 +35,7 @@ export function StockRsPanel({ ticker }: { ticker: string }) {
       )}
       {!query.isLoading && !query.isError && !item && (
         <div className="text-sm text-[var(--muted)]">
-          Nach Kurs- und RS-Aktualisierung erscheint hier das Rating.
-        </div>
+          <GlossaryText text={" Nach Kurs- und RS-Aktualisierung erscheint hier das Rating. "} /></div>
       )}
       {item && (
         <div className="space-y-4">
@@ -45,8 +46,7 @@ export function StockRsPanel({ ticker }: { ticker: string }) {
             <Metric label="RS High" value={item.new_high_52w ? "New High" : item.near_high_52w ? "Near High" : "Off High"} />
           </div>
           <p className="text-sm leading-6 text-[var(--muted)]">
-            Die RS-Linie inklusive 21-EMA und 50-EMA ist im Kurschart darunter eingebettet, damit Kurs und relative Stärke zusammen gelesen werden können.
-          </p>
+            <GlossaryText text={" Die RS-Linie inklusive 21-EMA und 50-EMA ist im Kurschart darunter eingebettet, damit Kurs und relative Stärke zusammen gelesen werden können. "} /></p>
         </div>
       )}
     </section>
@@ -65,7 +65,7 @@ function Metric({
   return (
     <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-xs uppercase text-[var(--muted)]">{label}</div>
+        <div className="text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={label} /></div>
         <StatusChip tone={tone}>{tone}</StatusChip>
       </div>
       <div className="text-xl font-semibold">{value}</div>

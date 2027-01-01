@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from io import StringIO
 import re
 
 import requests
 
+from app.services.market_calendar import completed_us_market_session
 
 DEFAULT_RS_CSV_URL = (
     "https://raw.githubusercontent.com/Fred6725/rs-log/main/output/rs_stocks.csv"
@@ -34,6 +35,10 @@ def fetch_external_rs_ratings(
     url: str = DEFAULT_RS_CSV_URL,
     timeout: int = 30,
 ) -> list[ExternalRsRating]:
+    generated_at, as_of = "", None
+    if url == DEFAULT_RS_CSV_URL:
+        commit, generated_at, as_of = _fetch_source_revision(timeout=timeout)
+        url = url.replace("/main/", f"/{commit}/", 1)
     response = requests.get(url, timeout=timeout)
     if response.status_code != 200:
         body = str(response.text or "").strip()[:300]
@@ -41,7 +46,6 @@ def fetch_external_rs_ratings(
             f"RS CSV antwortet mit HTTP {response.status_code}"
             + (f": {body}" if body else "")
         )
-    generated_at, as_of = _fetch_source_timestamp(timeout=timeout)
     return parse_external_rs_csv(
         response.text,
         default_as_of=as_of,
@@ -88,7 +92,7 @@ def parse_external_rs_csv(
     return parsed
 
 
-def _fetch_source_timestamp(*, timeout: int) -> tuple[str, date]:
+def _fetch_source_revision(*, timeout: int) -> tuple[str, str, date]:
     response = requests.get(DEFAULT_RS_CSV_COMMIT_URL, timeout=min(timeout, 15))
     if response.status_code != 200:
         raise RuntimeError(
@@ -97,30 +101,18 @@ def _fetch_source_timestamp(*, timeout: int) -> tuple[str, date]:
     try:
         payload = response.json()
         row = payload[0]
+        revision = str(row["sha"])
+        if not re.fullmatch(r"[a-f0-9]{40}", revision):
+            raise ValueError("Invalid Git revision")
         commit = row["commit"]
         generated_raw = str(commit["committer"]["date"])
-        message = str(commit.get("message") or "")
         generated_at = datetime.fromisoformat(
             generated_raw.replace("Z", "+00:00")
         ).astimezone(UTC)
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise RuntimeError("RS CSV Commit-Metadaten sind unvollständig.") from exc
 
-    message_date = _date_from_update_message(message)
-    source_date = _previous_weekday(message_date or generated_at.date())
-    return generated_at.isoformat(), source_date
-
-
-def _date_from_update_message(message: str) -> date | None:
-    match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", message)
-    return _parse_date(match.group(1)) if match else None
-
-
-def _previous_weekday(value: date) -> date:
-    candidate = value - timedelta(days=1)
-    while candidate.weekday() >= 5:
-        candidate -= timedelta(days=1)
-    return candidate
+    return revision, generated_at.isoformat(), completed_us_market_session(generated_at).date
 
 
 def _parse_date(value: object) -> date | None:

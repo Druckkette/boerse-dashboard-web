@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from app.data_sources.market_halts import halt_diagnostics, listing_diagnostics
 from app.services.portfolio_curve_prices import refresh_portfolio_curve_prices
+from app.data_sources.yfinance_client import fetch_daily_price_bars_batch, fetch_regular_session_bars_batch
+from app.repositories.prices import PriceBarWrite, write_price_bars
+from yfinance.exceptions import YFRateLimitError
 
 from app.services.refresh_attempts import read_attempts, record_attempt, retry_due
 from app.services.report_planner import plan_report_work
@@ -9,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.domain.market.constants import (
     DEFAULT_MARKET_UNIVERSE_KEY,
@@ -25,7 +30,8 @@ from app.repositories import stock_assessments as stock_assessment_repository
 from app.repositories.industry_group_rs import IndustryGroupRsRepositoryUnavailable
 from app.schemas import DataDiagnosticsResponse, FreshnessResponse, ServiceFreshness, UniverseStatusResponse
 from app.services.earnings import earnings_priority_tickers, refresh_earnings_calendar
-from app.services.freshness import get_freshness
+from app.services.freshness import TARGET_PRICE_COVERAGE, current_price_tickers, get_freshness, required_quote_fetch
+from app.services.market_calendar import expected_us_market_session
 from app.services.fundamentals import refresh_fundamentals_for_ticker
 from app.services.market import refresh_market_breadth
 from app.services.prices import PriceRange, PriceRefreshSymbol, refresh_price_cache_for_symbols
@@ -46,6 +52,8 @@ from app.services.universes import (
 )
 from app.services.workspace import get_workspace_state
 from app.workers.celery_app import celery_app
+from app.workers.data_jobs import paused_data_job
+from app.workers.market_guard import guarded_run
 from app.workers.tasks.common import JobCancelled, raise_if_cancelled
 from app.workers.tasks.refresh_fundamentals import resolve_fundamental_tickers
 
@@ -60,6 +68,10 @@ DEFAULT_FUNDAMENTAL_FRESHNESS_DAYS = 14
 def _action_requires_continuation(key: str, value: object) -> bool:
     if not isinstance(value, dict):
         return False
+    if value.get("ok") is False or value.get("skipped") or any(
+        isinstance(value.get(k), dict) and value[k].get("ok") is False for k in ("top_daily", "industry_group_rs")
+    ):
+        return True
     if value.get("stopped_due_to_timeout"):
         return True
     # Missing source data is a coverage warning, not unfinished screening work.
@@ -94,8 +106,29 @@ class SmartRefreshAction:
 
 @celery_app.task(bind=True, name="smart_refresh_market_data")
 def smart_refresh_market_data(self, job_id: str | None = None, payload: dict | None = None) -> dict:
-    payload = payload or {}
+    if skipped := paused_data_job(job_id, payload or {}):
+        return skipped
+    if self.request.id:
+        return guarded_run(self, job_id, payload or {}, _execute_market)
+    return _execute_market(job_id, payload or {})
+
+
+def _release_market_buffers():
+    """Give freed provider and database buffers back to Linux between heavy phases."""
+    import gc
+    import ctypes
+    gc.collect()
+    try:
+        trim = ctypes.CDLL(None).malloc_trim
+    except (AttributeError, OSError):
+        return
+    trim(ctypes.c_size_t(0))
+
+
+def _execute_market(job_id, payload):
     job = job_repository.get_job(job_id) if job_id else None
+    if job_id and (job is None or job.status in job_repository.TERMINAL_JOB_STATUSES):
+        return {"skipped": True, "reason": "job_already_closed"}
     if job is None:
         job = job_repository.create_job(
             "smart_refresh_market_data",
@@ -112,45 +145,56 @@ def smart_refresh_market_data(self, job_id: str | None = None, payload: dict | N
         "results": {},
     }
 
-    job_repository.mark_running(job.job_id, step="Aktualität prüfen")
+    if job.status != "running":
+        job_repository.mark_running(job.job_id, step="Aktualität prüfen")
     try:
         raise_if_cancelled(job.job_id)
-        diagnostics = get_data_diagnostics()
-        freshness = get_freshness()
-        universe_key = str(payload.get("universe") or DEFAULT_MARKET_UNIVERSE_KEY)
-        universe_status = get_universe_status(universe_key)
-        actions = build_smart_refresh_plan(
-            diagnostics=diagnostics,
-            freshness=freshness,
-            universe_status=universe_status,
-            payload=payload,
-        )
-        result["actions"] = [action.as_dict() for action in actions]
-        result["freshness_before"] = _freshness_summary(freshness)
-        result["diagnostics_before"] = {
-            "open_positions_count": diagnostics.open_positions_count,
-            "missing_price_count": diagnostics.missing_price_count,
-            "stale_price_count": diagnostics.stale_price_count,
-        }
-        result["universe_before"] = {
-            "source": universe_status.source,
-            "member_count": universe_status.member_count,
-            "updated_at": universe_status.updated_at.isoformat() if universe_status.updated_at else None,
-        }
-
-        if payload.get("dry_run"):
-            result["ok"] = True
-            job_repository.mark_done(job.job_id, result=result, message="Smart-Refresh-Plan wurde geprüft.")
-            return result
-
-        if not payload.get("inline_reports", False):
-            try:
-                count = plan_report_work(include_sec13f=bool(payload.get("include_sec13f", True)), include_fundamentals=bool(payload.get("include_fundamentals", True)))
-                result["background_reports"] = {"planned": count, "status": "queued", "independent": True}
-            except Exception as exc:
-                result["background_reports"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:300]}
-            actions = [action for action in actions if action.job_type not in {"refresh_fundamentals", "refresh_sec13f"}]
+        if job.payload.get("_resume_screening") and job.result.get("actions"):
+            result = dict(job.result)
+            planned = [SmartRefreshAction(**item) for item in result["actions"]]
+            start = next(i for i, step in enumerate(planned) if step.job_type == "refresh_stock_assessments")
+            actions = planned[start:]
+            result["resumed_screening"] = True
+        else:
+            diagnostics = get_data_diagnostics()
+            freshness = (
+                FreshnessResponse(generated_at=diagnostics.generated_at, services=diagnostics.freshness)
+                if diagnostics.freshness else get_freshness()
+            )
+            universe_key = str(payload.get("universe") or DEFAULT_MARKET_UNIVERSE_KEY)
+            universe_status = get_universe_status(universe_key)
+            actions = build_smart_refresh_plan(
+                diagnostics=diagnostics,
+                freshness=freshness,
+                universe_status=universe_status,
+                payload=payload,
+            )
             result["actions"] = [action.as_dict() for action in actions]
+            result["freshness_before"] = _freshness_summary(freshness)
+            result["diagnostics_before"] = {
+                "open_positions_count": diagnostics.open_positions_count,
+                "missing_price_count": diagnostics.missing_price_count,
+                "stale_price_count": diagnostics.stale_price_count,
+            }
+            result["universe_before"] = {
+                "source": universe_status.source,
+                "member_count": universe_status.member_count,
+                "updated_at": universe_status.updated_at.isoformat() if universe_status.updated_at else None,
+            }
+
+            if payload.get("dry_run"):
+                result["ok"] = True
+                job_repository.mark_done(job.job_id, result=result, message="Smart-Refresh-Plan wurde geprüft.")
+                return result
+
+            if payload.get("scope") != "market_breadth" and not payload.get("inline_reports", False):
+                try:
+                    count = plan_report_work(include_sec13f=bool(payload.get("include_sec13f", True)), include_fundamentals=bool(payload.get("include_fundamentals", True)))
+                    result["background_reports"] = {"planned": count, "status": "queued" if count else "unchanged", "independent": True}
+                except Exception as exc:
+                    result["background_reports"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:300]}
+                actions = [action for action in actions if action.job_type not in {"refresh_fundamentals", "refresh_sec13f"}]
+                result["actions"] = [action.as_dict() for action in actions]
 
         if not actions:
             result["ok"] = True
@@ -190,6 +234,15 @@ def smart_refresh_market_data(self, job_id: str | None = None, payload: dict | N
             finally:
                 result.setdefault("step_durations_seconds", {})[action.key] = round(monotonic() - started, 2)
             result["results"][action.key] = action_result
+            if action.job_type in {"refresh_prices", "refresh_breadth", "refresh_relative_strength"}:
+                _release_market_buffers()
+
+        if payload.get("scheduled_window") == "breadth_morning_repair" and payload.get("scope") == "market_breadth":
+            from app.workers.tasks.refresh_stock_assessments import refresh_late_assessments
+            raise_if_cancelled(job.job_id)
+            started = monotonic()
+            result["results"]["late_closes"] = refresh_late_assessments(job.job_id)
+            result.setdefault("step_durations_seconds", {})["late_closes"] = round(monotonic() - started, 2)
 
         partial_actions = [
             key
@@ -198,15 +251,46 @@ def smart_refresh_market_data(self, job_id: str | None = None, payload: dict | N
         ]
         result["ok"] = True
         result["partial"] = bool(partial_actions or result["skipped"] or result.get("background_reports", {}).get("status") == "error")
+        result["ok"] = not result["partial"]
         if partial_actions:
             result["partial_actions"] = partial_actions
         result["freshness_after"] = _freshness_summary(get_freshness())
         message = f"Marktzyklus abgeschlossen: {len(result['results'])} Aktionen. Berichtspflege laeuft unabhaengig im Hintergrund."
+        if result["partial"] and not partial_actions:
+            message = "Marktzyklus teilweise abgeschlossen. Details im Jobergebnis."
         if partial_actions:
             message = (
                 f"Smart Refresh teilweise abgeschlossen: {len(actions)} Aktion(en) geprüft; "
                 f"{', '.join(partial_actions)} wird im nächsten Lauf fortgesetzt."
             )
+        if any(
+            item.get("provider_rate_limited")
+            for item in result["results"].values()
+        ):
+            message += " Yahoo hat den Kursabruf begrenzt. Gespeicherte Kurse bleiben verfügbar."
+        breadth = result["results"].get("refresh_breadth", {})
+        if breadth.get("ok") and breadth.get("snapshot_date"):
+            result["breadth_snapshot_date"] = breadth["snapshot_date"]
+        elif any(action.key == "refresh_breadth" for action in actions):
+            price = result["results"].get("refresh_market_prices", {})
+            coverage = price.get("freshness", {}).get("metadata", {})
+            count = coverage.get("current_count")
+            expected = coverage.get("expected_count")
+            reason = breadth.get("reason") or "Die Kursdaten reichen noch nicht für eine Veröffentlichung."
+            if not breadth and isinstance(count, int) and isinstance(expected, int):
+                reason = f"Aktuelle Kurse für {count}/{expected} Aktien. Veröffentlichung ab 95 % bei aktuellen Kernsymbolen."
+                missing = coverage.get("missing_core_tickers") or []
+                if missing:
+                    reason += f" Fehlende Kernsymbole: {', '.join(missing)}."
+            result["breadth_wait_reason"] = reason
+        if payload.get("scope") == "market_breadth":
+            if result.get("breadth_snapshot_date"):
+                message = f"Marktbreite für {result['breadth_snapshot_date']} veröffentlicht."
+            else:
+                message = str(result.get("breadth_wait_reason") or message)
+            if "late_closes" in result["results"]:
+                late = result["results"]["late_closes"]
+                message += f" Späte Schlusskurse: {late['records_written']} von {late['records_seen']} Bewertungen aktualisiert."
         job_repository.mark_done(
             job.job_id,
             result=result,
@@ -235,7 +319,7 @@ def build_smart_refresh_plan(
     benchmark_ticker = str(payload.get("benchmark_ticker") or DEFAULT_RS_BENCHMARK_TICKER).strip().upper()
     breadth_lookback_days = _normalize_days(payload.get("breadth_lookback_days") or payload.get("lookback_days") or 550)
     rs_lookback_days = _normalize_days(payload.get("rs_lookback_days") or 430)
-    rating_source = str(payload.get("rating_source") or configured_rs_source()).strip().lower()
+    rating_source = configured_rs_source()
     price_range = _normalize_range(payload.get("range") or "6m")
     initial_price_range = _normalize_range(payload.get("initial_range") or payload.get("price_range") or "2y")
     price_provider_timeout_seconds = _normalize_seconds(
@@ -253,7 +337,9 @@ def build_smart_refresh_plan(
     price_batch_size = _normalize_batch_size(payload.get("price_batch_size") or payload.get("batch_size") or 50)
     price_overlap_days = _normalize_overlap_days(payload.get("price_overlap_days") or payload.get("overlap_days") or 1)
     include_position_monitor = bool(payload.get("include_position_monitor", True))
-    include_fundamentals = bool(payload.get("include_fundamentals", True))
+    breadth_only = payload.get("scope") == "market_breadth"
+    coverage_repair = breadth_only and payload.get("mode") == "repair"
+    include_fundamentals = not breadth_only and bool(payload.get("include_fundamentals", True))
     force_fundamentals = _normalize_bool(payload.get("force_fundamentals"), default=False)
     include_sec13f = _normalize_bool(payload.get("include_sec13f"), default=True)
     force_sec13f = _normalize_bool(payload.get("force_sec13f"), default=False)
@@ -314,6 +400,8 @@ def build_smart_refresh_plan(
     universe_needs_refresh = _universe_needs_refresh(universe_status)
     market_prices_need_refresh = (
         force_market_refresh
+        or (breadth_only and not coverage_repair and _has_price_gaps(price_freshness))
+        or (payload.get("only_missing_quotes") and _below_price_target(price_freshness))
         or _is_missing(price_freshness)
         or _is_stale(price_freshness)
         or _is_missing(trend_benchmark_freshness)
@@ -328,7 +416,7 @@ def build_smart_refresh_plan(
                 key="refresh_universe",
                 job_type="refresh_universe",
                 label="Aktienuniversum aktualisieren",
-                reason="Das gespeicherte US-Aktienuniversum fehlt, ist zu klein oder älter als sieben Tage.",
+                reason="Das Börsenverzeichnis für den erwarteten US-Handelstag fehlt.",
                 payload={"mode": "smart", "source": "smart_refresh"},
             )
         )
@@ -353,6 +441,8 @@ def build_smart_refresh_plan(
                     "limit_universe": limit_universe,
                     "benchmark_ticker": benchmark_ticker,
                     "include_market_helpers": True,
+                    **({"only_missing_quotes": True} if breadth_only or payload.get("only_missing_quotes") else {}),
+                    **({"skip_portfolio_curve": True} if breadth_only or payload.get("skip_portfolio_curve") else {}),
                     "incremental": incremental_prices,
                     "price_provider_timeout_seconds": price_provider_timeout_seconds,
                     "price_action_max_seconds": price_action_max_seconds,
@@ -404,7 +494,8 @@ def build_smart_refresh_plan(
             )
 
     dependent_market_refresh = market_prices_need_refresh
-    if dependent_market_refresh or _is_missing(breadth_freshness) or _is_stale(breadth_freshness):
+    if ((breadth_only and not coverage_repair) or dependent_market_refresh
+        or _is_missing(breadth_freshness) or _is_stale(breadth_freshness)):
         actions.append(
             SmartRefreshAction(
                 key="refresh_breadth",
@@ -420,6 +511,9 @@ def build_smart_refresh_plan(
                 },
             )
         )
+    if breadth_only:
+        return [action for action in actions if action.key in {"refresh_universe", "refresh_market_prices", "refresh_breadth"}]
+
     if dependent_market_refresh or _is_missing(rs_freshness) or _is_stale(rs_freshness):
         actions.append(
             SmartRefreshAction(
@@ -555,7 +649,10 @@ def _run_action(
     total_actions: int,
 ) -> dict[str, Any]:
     if action.job_type == "refresh_universe":
-        return refresh_us_common_stock_universe()
+        try:
+            return refresh_us_common_stock_universe()
+        except (RuntimeError, ValueError) as exc:
+            return {"ok": False, "partial": True, "reason": str(exc)}
     if action.job_type == "refresh_prices":
         return _refresh_prices(job_id, action.payload, result=result, action_index=action_index, total_actions=total_actions)
     if action.job_type == "refresh_breadth":
@@ -565,11 +662,28 @@ def _run_action(
             fallback=DEFAULT_MARKET_UNIVERSE_TICKERS,
             limit=int(action.payload.get("limit_universe") or 10000),
         )
-        return refresh_market_breadth(
-            tickers=tickers,
-            universe=str(action.payload.get("universe") or DEFAULT_MARKET_UNIVERSE_KEY),
-            lookback_days=int(action.payload.get("lookback_days") or 550),
-        )
+        args = dict(tickers=tickers, universe=str(action.payload.get("universe") or DEFAULT_MARKET_UNIVERSE_KEY),
+                    lookback_days=int(action.payload.get("lookback_days") or 550),
+                    require_current_session=True, job_id=job_id)
+        breadth = refresh_market_breadth(**args)
+        candidates = set(breadth.pop("retry_candidates", []))
+        price = result.get("results", {}).get("refresh_market_prices", {})
+        if candidates and 0 < breadth.get("coverage_gap", 0) <= 50 and not (
+            price.get("provider_rate_limited") or price.get("stopped_due_to_timeout")
+            or price.get("targeted_retry") or action.payload.get("mode") == "repair"
+        ):
+            symbols = resolve_universe_price_symbols(explicit_tickers=None, universe_key=args["universe"],
+                                                     fallback=[], limit=10000)
+            retry = _retry_quotes(job_id, [s for s in symbols if s.source_ticker in candidates],
+                                  expected_us_market_session(), progress=87)
+            if retry["written"]:
+                raise_if_cancelled(job_id)
+                breadth = refresh_market_breadth(**args)
+                breadth.pop("retry_candidates", None)
+            breadth["targeted_retry"] = retry
+            if retry.get("rate_limited"):
+                breadth.update(provider_rate_limited=True, partial=True)
+        return breadth
     if action.job_type == "refresh_relative_strength":
         tickers = resolve_universe_tickers(
             explicit_tickers=action.payload.get("tickers"),
@@ -581,18 +695,19 @@ def _run_action(
             tickers=tickers,
             benchmark_ticker=str(action.payload.get("benchmark_ticker") or DEFAULT_RS_BENCHMARK_TICKER),
             lookback_days=int(action.payload.get("lookback_days") or 430),
-            source=str(action.payload.get("rating_source") or configured_rs_source()),
+            source=configured_rs_source(),
         )
     if action.job_type == "refresh_stock_assessments":
         assessment_result = refresh_stock_assessment_snapshots(
             source_job_id=job_id,
         )
+        _release_market_buffers()
         try:
             group_result = refresh_industry_group_rs(
                 benchmark_ticker=str(action.payload.get("benchmark_ticker") or DEFAULT_RS_BENCHMARK_TICKER),
             )
-        except IndustryGroupRsRepositoryUnavailable:
-            return assessment_result
+        except IndustryGroupRsRepositoryUnavailable as exc:
+            return {**assessment_result, "partial": True, "industry_group_rs": {"ok": False, "error": str(exc)[:200]}}
         return {**assessment_result, "industry_group_rs": group_result}
     if action.job_type == "refresh_earnings_calendar":
         api_key = get_runtime_config_value("FMP_API_KEY")
@@ -643,8 +758,18 @@ def _refresh_prices(
         fallback=DEFAULT_MARKET_UNIVERSE_TICKERS,
         limit=int(payload.get("limit_universe") or 10000),
     )
+    universe_symbols = {symbol.source_ticker for symbol in symbols}
+    intraday_symbols = universe_symbols.copy()
+    intraday_symbols.update([*MARKET_CORE_PRICE_TICKERS, *VOLATILITY_TICKERS, *SECTOR_ETF_TICKERS])
     if payload.get("include_market_helpers"):
         symbols = _merge_price_symbols(symbols, benchmark_ticker=str(payload.get("benchmark_ticker") or DEFAULT_RS_BENCHMARK_TICKER))
+
+    if payload.get("only_missing_quotes"):
+        now = datetime.now(UTC)
+        current = current_price_tickers(
+            [symbol.source_ticker for symbol in symbols], session=expected_us_market_session(now), now=now,
+        )
+        symbols = [symbol for symbol in symbols if symbol.source_ticker not in current]
 
     price_result: dict[str, Any] = {
         "ok": False,
@@ -656,13 +781,14 @@ def _refresh_prices(
         "failed_tickers": [],
         "records_seen": 0,
         "records_written": 0,
+        "price_db_write_seconds": 0.0,
         "provider_timeout_seconds": provider_timeout_seconds,
         "max_action_seconds": max_action_seconds,
         "batch_size": batch_size,
         "overlap_days": overlap_days,
         "batch_count": 0,
     }
-    if payload.get("include_market_helpers"):
+    if payload.get("include_market_helpers") and not payload.get("skip_portfolio_curve"):
         price_result["portfolio_curve_prices"] = refresh_portfolio_curve_prices()
     total_symbols = max(1, len(symbols))
     base_progress = 8 + int((action_index - 1) / max(1, total_actions) * 82)
@@ -729,6 +855,11 @@ def _refresh_prices(
                 for symbol in batch
             ]
         price_result["batch_count"] += 1
+        price_result["price_db_write_seconds"] = round(
+            price_result["price_db_write_seconds"] + sum(
+                float(item.get("price_db_write_seconds", 0)) for item in batch_items
+            ), 3
+        )
         for item in batch_items:
             if item.get("ok") is False:
                 price_result["failure_count"] += 1
@@ -744,20 +875,211 @@ def _refresh_prices(
             price_result["success_count"] += 1
             price_result["records_seen"] += int(item.get("records_seen") or 0)
             price_result["records_written"] += int(item.get("records_written") or 0)
+            price_result["cache_only_count"] = int(price_result.get("cache_only_count", 0)) + int(bool(item.get("cache_only")))
 
-    price_result["ok"] = price_result["success_count"] > 0 and price_result["failure_count"] == 0
+        if any(item.get("provider_rate_limited") for item in batch_items):
+            price_result["provider_rate_limited"] = True
+            price_result["skipped_count"] = len(symbols) - offset - len(batch_items)
+            break
+
+
+    freshness = get_freshness()
+    price_freshness = next((item for item in freshness.services if item.name == "prices"), None)
+    if (payload.get("include_market_helpers") and (_is_stale(price_freshness) or _has_price_gaps(price_freshness))
+        and not price_result.get("provider_rate_limited")):
+        gap_audit = {}
+        price_result["session_repair"] = gap_audit
+        exact_daily, intervals = _fill_missing_session_bars(
+            job_id, [symbol for symbol in symbols if symbol.source_ticker in intraday_symbols],
+            expected_us_market_session(), timeout=provider_timeout_seconds, batch_size=batch_size,
+            started_at=started_at, max_action_seconds=max_action_seconds, progress=next_progress, audit=gap_audit,
+        )
+        if (gap_audit.get("unresolved") and payload.get("universe") == "us_common_stocks"
+                and not payload.get("tickers") and gap_audit.get("closed")
+                and _elapsed_seconds(started_at) < max_action_seconds):
+            candidates = gap_audit["unresolved"].keys() & universe_symbols
+            if candidates:
+                gap_audit["listing_check"] = listing_diagnostics(candidates, date.fromisoformat(gap_audit["session"]))
+        if gap_audit.get("rate_limited"):
+            price_result["provider_rate_limited"] = True
+        price_result["exact_daily_bars_written"] = exact_daily
+        price_result["session_bars_written"] = intervals
+        price_result["records_written"] += exact_daily + intervals
+        if exact_daily or intervals:
+            price_freshness = next((item for item in get_freshness().services if item.name == "prices"), None)
+
+    if price_freshness and payload.get("include_market_helpers") and not price_result.get("provider_rate_limited"):
+        from math import ceil
+        from app.services.freshness import TARGET_PRICE_COVERAGE
+        meta = price_freshness.metadata
+        gap = ceil((meta.get("expected_count") or 0) * TARGET_PRICE_COVERAGE) - (meta.get("current_count") or 0)
+        if gap > 0 and _elapsed_seconds(started_at) + provider_timeout_seconds < max_action_seconds:
+            retry = _retry_quotes(job_id, [s for s in symbols if s.source_ticker in universe_symbols],
+                                  expected_us_market_session(), progress=next_progress, timeout=provider_timeout_seconds)
+            price_result["targeted_retry"] = retry
+            price_result["records_written"] += retry["written"]
+            if retry.get("rate_limited"):
+                price_result["provider_rate_limited"] = True
+            if retry["written"]:
+                price_freshness = next((item for item in get_freshness().services if item.name == "prices"), None)
+
+    price_result["ok"] = (not symbols or price_result["success_count"] > 0) and price_result["failure_count"] == 0
     price_result["partial"] = price_result["success_count"] > 0 and price_result["failure_count"] > 0
     if not price_result.get("portfolio_curve_prices", {}).get("ok", True):
         price_result["partial"] = True
-    if price_result["success_count"] == 0:
+    if symbols and price_result["success_count"] == 0 and not (
+        price_result.get("provider_rate_limited") or price_result.get("session_bars_written")
+        or price_result.get("exact_daily_bars_written")
+    ):
         raise RuntimeError("Smart Refresh konnte keine Kursdaten aktualisieren.")
-    freshness = get_freshness()
-    price_freshness = next((item for item in freshness.services if item.name == "prices"), None)
-    price_result["publishable"] = bool(price_freshness and price_freshness.status == "fresh")
+    price_result["publishable"] = bool(
+        price_freshness and price_freshness.status == "fresh" and not price_result.get("provider_rate_limited")
+    )
     price_result["freshness"] = _service_freshness_payload(price_freshness)
-    if not price_result["publishable"]:
+    price_result["coverage_target_met"] = bool(price_freshness and price_freshness.metadata.get("target_met"))
+    if not price_result["publishable"] or _below_price_target(price_freshness):
         price_result["partial"] = True
     return price_result
+
+
+def _retry_quotes(job_id, symbols, session, *, progress, timeout=15):
+    """One bounded batch, using the existing session and OHLC validation."""
+    audit = {"attempted": 0, "written": 0}
+    if not symbols or not session.open_at or not session.close_at:
+        return audit
+    now = datetime.now(UTC)
+    current = current_price_tickers([s.source_ticker for s in symbols], session=session, now=now)
+    pending = [s for s in symbols if s.source_ticker not in current][:50]
+    if not pending or (session.phase == "intraday" and now >= session.close_at):
+        return audit
+    raise_if_cancelled(job_id)
+    audit["attempted"] = len(pending)
+    job_repository.update_progress(job_id, progress=min(progress, 92), step="Marktbreite prüfen",
+                                   message=f"Einmaliger Nachabruf für {len(pending)} fehlende Kurse.")
+    try:
+        bars = fetch_regular_session_bars_batch(list(dict.fromkeys(s.yahoo_symbol for s in pending)),
+            opened_at=session.open_at, closes_at=min(session.close_at, now) if session.phase == "intraday" else session.close_at,
+            timeout=timeout, interval_minutes=15, bounded=True)
+    except YFRateLimitError:
+        return {**audit, "rate_limited": True}
+    except Exception as exc:
+        return {**audit, "error": type(exc).__name__}
+    raise_if_cancelled(job_id)
+    if session.phase == "intraday" and datetime.now(UTC) >= session.close_at:
+        return {**audit, "session_changed": True}
+    for symbol in pending:
+        bar = bars.get(symbol.yahoo_symbol)
+        if not bar or bar.date != session.date or not bar.volume or bar.volume <= 0:
+            continue
+        count, _ = write_price_bars(symbol.source_ticker, [PriceBarWrite(
+            date=bar.date, open=bar.open, high=bar.high, low=bar.low, close=bar.close, adj_close=bar.adj_close,
+            volume=bar.volume, stock_split=bar.stock_split, split_adjustment_factor=bar.split_adjustment_factor)],
+            yahoo_symbol=symbol.yahoo_symbol, provisional_before=session.close_at if session.phase == "intraday" else None,
+            fill_missing_since=required_quote_fetch(session, now=now))
+        audit["written"] += count
+    return audit
+
+
+def _fill_missing_session_bars(
+    job_id, symbols, session, *, timeout, batch_size, started_at, max_action_seconds, progress, audit=None,
+) -> tuple[int, int]:
+    if not session.open_at or not session.close_at:
+        return 0, 0
+    now = datetime.now(UTC)
+    current = current_price_tickers([symbol.source_ticker for symbol in symbols], session=session, now=now)
+    missing = [symbol for symbol in symbols if symbol.source_ticker not in current and not symbol.source_ticker.startswith("^")]
+    audit = audit if audit is not None else {}
+    gaps = {symbol.source_ticker: "not_attempted" for symbol in missing}
+    audit.update(session=session.date.isoformat(), closed=session.phase == "closed", unresolved=gaps, bounded_recovered=[])
+    written = 0
+    exact_daily_written = 0
+    for offset in range(0, len(missing), batch_size):
+        raise_if_cancelled(job_id)
+        if _elapsed_seconds(started_at) >= max_action_seconds or (
+            session.phase == "intraday" and datetime.now(UTC) >= session.close_at
+        ):
+            break
+        batch = missing[offset:offset + batch_size]
+        job_repository.update_progress(
+            job_id, progress=min(92, progress), step="Fehlende Tageskerzen aus Sitzungsdaten ergänzen",
+            message=f"Prüfe {offset + 1} bis {offset + len(batch)} von {len(missing)} offenen Symbolen.",
+        )
+        yahoo_symbols = list(dict.fromkeys(symbol.yahoo_symbol for symbol in batch))
+        daily = {}
+        rejected = {}
+        bounded = {}
+        try:
+            if session.phase == "closed":
+                daily = {
+                    symbol: bar
+                    for symbol, history in fetch_daily_price_bars_batch(
+                        yahoo_symbols, start=session.date, end=session.date + timedelta(days=1), timeout=timeout, rejected=rejected,
+                    ).items()
+                    for bar in history if bar.date == session.date
+                    and all(value is not None and value > 0 for value in (bar.open, bar.high, bar.low, bar.close, bar.volume))
+                }
+        except YFRateLimitError:
+            audit["rate_limited"] = True
+            break
+        bars = {}
+        rate_limited = False
+        try:
+            unresolved = [symbol for symbol in yahoo_symbols if symbol not in daily]
+            if unresolved:
+                bars = fetch_regular_session_bars_batch(
+                    unresolved, opened_at=session.open_at, closes_at=session.close_at, timeout=timeout,
+                )
+            for interval in (60, 90) if session.phase == "closed" else (60,):
+                unresolved = [symbol for symbol in unresolved if symbol not in bars]
+                if not unresolved or _elapsed_seconds(started_at) >= max_action_seconds:
+                    break
+                if session.phase == "intraday" and datetime.now(UTC) >= session.close_at:
+                    break
+                bars.update(fetch_regular_session_bars_batch(
+                    unresolved, opened_at=session.open_at, closes_at=session.close_at,
+                    timeout=timeout, interval_minutes=interval,
+                ))
+            # The rolling one-day feed can omit intervals on early-close days.
+            unresolved = [symbol for symbol in unresolved if symbol not in bars]
+            if session.phase == "closed" and unresolved and _elapsed_seconds(started_at) < max_action_seconds:
+                raise_if_cancelled(job_id)
+                bounded = fetch_regular_session_bars_batch(
+                    unresolved, opened_at=session.open_at, closes_at=session.close_at,
+                    interval_minutes=60, timeout=timeout, bounded=True,
+                )
+                bars.update(bounded)
+        except YFRateLimitError:
+            audit["rate_limited"] = True
+            rate_limited = True
+        for symbol in batch:
+            gaps[symbol.source_ticker] = rejected.get(symbol.yahoo_symbol, "no_complete_intervals")
+            exact = daily.get(symbol.yahoo_symbol)
+            bar = exact or bars.get(symbol.yahoo_symbol)
+            if bar is not None:
+                count, _ = write_price_bars(
+                    symbol.source_ticker,
+                    [PriceBarWrite(date=bar.date, open=bar.open, high=bar.high, low=bar.low,
+                                   close=bar.close, adj_close=bar.adj_close, volume=bar.volume,
+                                   stock_split=bar.stock_split, split_adjustment_factor=bar.split_adjustment_factor)],
+                    yahoo_symbol=symbol.yahoo_symbol,
+                    provisional_before=session.close_at if session.phase == "intraday" else None,
+                    fill_missing_since=required_quote_fetch(session, now=now),
+                )
+                if count:
+                    gaps.pop(symbol.source_ticker, None)
+                    if symbol.yahoo_symbol in bounded:
+                        audit["bounded_recovered"].append(symbol.source_ticker)
+                if exact:
+                    exact_daily_written += count
+                else:
+                    written += count
+        if rate_limited:
+            break
+    if gaps:
+        from collections import Counter
+        audit["counts"] = dict(Counter(gaps.values()))
+        audit["nasdaq_halts"] = halt_diagnostics(gaps, session.close_at)
+    return exact_daily_written, written
 
 
 def _merge_price_symbols(symbols: list[Any], *, benchmark_ticker: str) -> list[Any]:
@@ -969,7 +1291,7 @@ def _depends_on_publishable_prices(action: SmartRefreshAction) -> bool:
         return True
     return (
         action.job_type == "refresh_relative_strength"
-        and str(action.payload.get("rating_source") or "computed") == "computed"
+        and configured_rs_source() == "computed"
     )
 
 
@@ -994,10 +1316,7 @@ def _service_freshness_payload(item: ServiceFreshness | None) -> dict[str, Any]:
 
 
 def _latest_fundamental_states(tickers: list[str]) -> dict[str, Any]:
-    try:
-        return fundamentals_repository.latest_fundamental_refresh_states(tickers)
-    except fundamentals_repository.FundamentalsRepositoryUnavailable:
-        return {}
+    return fundamentals_repository.latest_fundamental_refresh_states(tickers)
 
 
 def _incomplete_fundamental_tickers(payload: dict[str, Any]) -> list[str]:
@@ -1113,12 +1432,23 @@ def _is_stale(freshness: ServiceFreshness | None) -> bool:
     return bool(freshness and freshness.status == "stale")
 
 
+def _has_price_gaps(freshness: ServiceFreshness | None) -> bool:
+    metadata = freshness.metadata if freshness else {}
+    return (metadata.get("current_count") or 0) < (metadata.get("expected_count") or 0)
+
+
+def _below_price_target(freshness: ServiceFreshness | None) -> bool:
+    ratio = freshness.metadata.get("coverage_ratio") if freshness else None
+    return isinstance(ratio, (int, float)) and ratio < TARGET_PRICE_COVERAGE
+
+
 def _universe_needs_refresh(status: UniverseStatusResponse) -> bool:
     if status.source == "fallback" or status.member_count < 350:
         return True
     if status.updated_at is None:
         return True
-    return status.updated_at.astimezone(UTC) < datetime.now(UTC) - timedelta(days=7)
+    listing_date = status.metadata.get("listing_date") or status.updated_at.astimezone(ZoneInfo("America/New_York")).date().isoformat()
+    return listing_date < expected_us_market_session().date.isoformat()
 
 
 def _scheduled_or_forced(payload: dict) -> bool:

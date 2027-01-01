@@ -1,4 +1,7 @@
 "use client";
+import { ReasonText } from "@/features/stocks/assessment-reason";
+import { GlossaryField, GlossaryLabel, GlossaryText } from "@/components/ui/explanation";
+
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
@@ -723,14 +726,14 @@ function ComparisonColumn({ entry, label }: { entry: TradeJournalEntryDetail | n
   if (!entry) {
     return (
       <div className="rounded border border-dashed border-[#343b47] p-3 text-sm text-[var(--muted)]">
-        Kein {label}-Eintrag verknüpft.
+        Kein <GlossaryLabel text={label} />-Eintrag verknüpft.
       </div>
     );
   }
   return (
     <div className="rounded border border-[var(--border)] p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="font-medium">{label}</div>
+        <div className="font-medium"><GlossaryLabel text={label} /></div>
         <StatusChip tone={statusTones[entry.status]}>{entry.status}</StatusChip>
       </div>
       <div className="grid gap-2 text-sm text-[var(--text)]">
@@ -846,7 +849,7 @@ function SummaryTile({ detail, label, tone, value }: { detail: string; label: st
   return (
     <div className="rounded-2xl border border-[#e3e8ef] bg-white p-4 print:border-gray-300">
       <div className="flex items-start justify-between gap-3">
-        <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#687386]">{label}</div>
+        <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#687386]"><GlossaryLabel text={label} /></div>
         <StatusChip tone={tone}>{toneLabel(tone)}</StatusChip>
       </div>
       <div className="mt-3 text-2xl font-semibold tabular-nums text-[#172033]">{value}</div>
@@ -859,7 +862,7 @@ function CompactList({ empty, items, title, tone }: { empty: string; items: stri
   return (
     <div className="rounded-2xl border border-[#e3e8ef] bg-white p-4 print:border-gray-300">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="font-semibold text-[#172033]">{title}</div>
+        <div className="font-semibold text-[#172033]"><GlossaryLabel text={title} /></div>
         <StatusChip tone={tone}>{items.length}</StatusChip>
       </div>
       {items.length === 0 ? (
@@ -868,7 +871,7 @@ function CompactList({ empty, items, title, tone }: { empty: string; items: stri
         <div className="space-y-2">
           {items.map((item) => (
             <div key={item} className="rounded-xl bg-[#f6f8fb] px-3 py-2 text-sm leading-5 text-[#172033]">
-              {item}
+              <ReasonText text={item} />
             </div>
           ))}
         </div>
@@ -882,7 +885,7 @@ function TextList({ empty, icon, items, title }: { empty: string; icon: "good" |
     <div className="rounded-[20px] border border-[#e3e8ef] bg-[#f9fbfd] p-4 print:border-gray-300 print:bg-white">
       <div className="mb-2 flex items-center gap-2 font-semibold text-[#172033]">
         {icon === "good" ? <CheckCircle2 className="size-4 text-[#138a57]" /> : <AlertTriangle className="size-4 text-[#b7791f]" />}
-        {title}
+        <GlossaryLabel text={title} />
       </div>
       {items.length === 0 ? (
         <div className="text-sm text-[#687386]">{empty}</div>
@@ -890,7 +893,7 @@ function TextList({ empty, icon, items, title }: { empty: string; icon: "good" |
         <div className="space-y-2">
           {items.map((item) => (
             <div key={item} className="rounded-xl border border-[#e3e8ef] bg-white p-3 text-sm leading-5 text-[#172033] print:border-gray-300">
-              {item}
+              <ReasonText text={item} />
             </div>
           ))}
         </div>
@@ -922,7 +925,7 @@ function RuleChecklist({ checks }: { checks: SnapshotCheck[] }) {
           {groups.map(([category, label]) => (
             <div key={category} className="rounded-2xl border border-[#e3e8ef] bg-white p-4 print:border-gray-300">
               <div className="mb-3 flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold text-[#172033]">{label}</div>
+                <div className="text-sm font-semibold text-[#172033]"><GlossaryLabel text={label} /></div>
                 <StatusChip tone={categoryTone(checks.filter((check) => check.category === category))}>
                   {categorySummary(checks.filter((check) => check.category === category))}
                 </StatusChip>
@@ -952,7 +955,7 @@ function CheckRow({ check }: { check: SnapshotCheck }) {
         <XCircle className="mt-0.5 size-4 shrink-0 text-[#c2413b] print:text-red-700" />
       )}
       <div>
-        <div className={check.passed ? "font-medium text-[#138a57] print:text-green-800" : "font-medium text-[#c2413b] print:text-red-800"}>{check.label}</div>
+        <div className={check.passed ? "font-medium text-[#138a57] print:text-green-800" : "font-medium text-[#c2413b] print:text-red-800"}><GlossaryLabel text={check.label} explanation={check.detail} /></div>
         <div className="text-xs leading-5 text-[#687386] print:text-gray-700">{check.detail}</div>
       </div>
     </div>
@@ -998,7 +1001,7 @@ function ChartSignalPanel({ signals }: { signals: SnapshotSignal[] }) {
           return (
             <div key={category} className="rounded-2xl border border-[#e3e8ef] bg-white p-4 print:border-gray-300">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="text-sm font-semibold text-[#172033]">{label}</div>
+                <div className="text-sm font-semibold text-[#172033]"><GlossaryLabel text={label} /></div>
                 <StatusChip tone={tone}>{items.length}</StatusChip>
               </div>
               {items.length === 0 ? (
@@ -1007,7 +1010,7 @@ function ChartSignalPanel({ signals }: { signals: SnapshotSignal[] }) {
                 <div className="space-y-2">
                   {items.map((signal, index) => (
                     <div key={`${signal.label}-${index}`} className="rounded-xl border border-[#e3e8ef] bg-[#f9fbfd] p-3 text-sm print:border-gray-300">
-                      <div className="font-medium text-[#172033]">{signal.label}</div>
+                      <div className="font-medium text-[#172033]"><GlossaryLabel text={signal.label} explanation={signal.detail} /></div>
                       <div className="mt-1 text-xs leading-5 text-[#687386]">{signal.detail}</div>
                     </div>
                   ))}
@@ -1074,7 +1077,7 @@ function MiniHistory({
 }) {
   return (
     <div className="rounded-2xl border border-[#e3e8ef] bg-white p-3 print:border-gray-300">
-      <div className="mb-2 text-sm font-semibold text-[#172033]">{title}</div>
+      <div className="mb-2 text-sm font-semibold text-[#172033]"><GlossaryLabel text={title} /></div>
       {rows.length === 0 ? (
         <div className="text-sm text-[#687386]">Keine Daten gespeichert.</div>
       ) : (
@@ -1131,7 +1134,7 @@ function RelativeStrengthSnapshot({ found, item }: { found: boolean; item: Recor
         <StatusChip tone={found ? toneForRating(asNumber(item.rating)) : "warning"}>{found ? formatNumber(asNumber(item.rating)) : "missing"}</StatusChip>
       </div>
       {!found ? (
-        <div className="text-sm text-[#687386]">Kein RS-Rating im Snapshot.</div>
+        <div className="text-sm text-[#687386]"><GlossaryText text={"Kein RS-Rating im Snapshot."} /></div>
       ) : (
         <div className="grid gap-3 md:grid-cols-4">
           <MetricBox label="Bewertung" value={formatNumber(asNumber(item.rating))} detail={`Universe ${formatNumber(asNumber(item.universe_size))}`} />
@@ -1149,18 +1152,13 @@ function RelativeStrengthSnapshot({ found, item }: { found: boolean; item: Recor
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs uppercase text-[var(--muted)]">{label}</span>
-      {children}
-    </label>
-  );
+  return <GlossaryField label={label} className="block" labelClassName="mb-1 block text-xs uppercase text-[var(--muted)]">{children}</GlossaryField>;
 }
 
 function MetricBox({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="rounded-2xl border border-[#e3e8ef] bg-white p-3 print:border-gray-300 print:bg-white">
-      <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#687386] print:text-gray-600">{label}</div>
+      <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#687386] print:text-gray-600"><GlossaryLabel text={label} /></div>
       <div className="mt-1 text-lg font-semibold tabular-nums text-[#172033]">{value}</div>
       <div className="mt-1 text-xs leading-5 text-[#687386] print:text-gray-600">{detail}</div>
     </div>
@@ -1170,7 +1168,7 @@ function MetricBox({ label, value, detail }: { label: string; value: string; det
 function TextBlock({ title, text }: { title: string; text: string }) {
   return (
     <div className="rounded-2xl border border-[#e3e8ef] bg-white p-3 print:border-gray-300 print:bg-white">
-      <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#687386] print:text-gray-600">{title}</div>
+      <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#687386] print:text-gray-600"><GlossaryLabel text={title} /></div>
       <div className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#172033] print:text-gray-900">{text}</div>
     </div>
   );
@@ -1186,7 +1184,7 @@ function ImageUpload({ label, value, onChange }: { label: string; value: string;
   return (
     <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-4">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="text-sm font-medium">{label}</div>
+        <div className="text-sm font-medium"><GlossaryLabel text={label} /></div>
         <ImagePlus className="size-4 text-[#8ea4c8]" />
       </div>
       {value ? (
@@ -1215,7 +1213,7 @@ function ImageUpload({ label, value, onChange }: { label: string; value: string;
 function ChartImage({ label, src }: { label: string; src: string }) {
   return (
     <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-3 print:border-gray-300 print:bg-white">
-      <div className="mb-2 text-xs uppercase text-[var(--muted)] print:text-gray-600">{label}</div>
+      <div className="mb-2 text-xs uppercase text-[var(--muted)] print:text-gray-600"><GlossaryLabel text={label} /></div>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img alt={label} className="max-h-96 w-full rounded object-contain" src={src} />

@@ -1,0 +1,35 @@
+.day {
+  --soft: var(--studio-muted, var(--mj-soft, #596974));
+  --rule: var(--line, var(--mj-rule, #dce5e7));
+  margin: 8px 0;
+  max-width: 100%;
+  min-width: 0;
+  font: 500 14px/1.45 "Market Journal Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.day > summary { cursor: pointer; list-style: none; padding: 5px 0; }
+.day > summary::-webkit-details-marker { display: none; }
+.line, .line > span, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
+.line > span { font-size: clamp(16px, 1.4vw, 21px); font-weight: 600; gap: 4px; }
+.line .label { font-size: 14px; font-weight: 500; }
+.line .percent {
+  font-size: .85em;
+  padding: 2px 8px;
+  margin-left: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.day .positive { color: var(--gain, var(--journal-up, #007653)); }
+.day .negative { color: var(--loss, var(--journal-down, #b83e35)); }
+.line { position: relative; padding-right: 22px; width: fit-content; max-width: 100%; }
+.chevron { position: absolute; right: 0; top: calc(50% - 8px); color: var(--soft); }
+.day[open] .chevron { transform: rotate(180deg); }
+.note { display: block; font-size: 12px; font-weight: 400; color: var(--soft, #596974); margin-top: 4px; }
+.body { max-width: 680px; padding: 10px 0; border-block: 1px solid var(--rule); font-size: 13px; }
+.row { justify-content: space-between; }
+.list { display: grid; gap: 7px; max-height: 235px; overflow: auto; margin: 12px 0; }
+.entry { display: grid; align-items: center; gap: 10px; grid-template-columns: minmax(0, 25%) 1fr auto; }
+.entry strong, .row strong { font: inherit; font-weight: 600; }
+.track { display: flex; background: var(--rule); border-radius: 5px; }
+.track span { height: 5px; background: currentColor; border-radius: 5px; }

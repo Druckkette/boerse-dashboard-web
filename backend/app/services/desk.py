@@ -20,7 +20,7 @@ from app.domain.desk import (
     money_weighted_return,
     plan_numbers,
 )
-from app.repositories import desk as repository, earnings, prices, relative_strength
+from app.repositories import desk as repository, earnings, prices
 from app.services.fx import _latest_cached_fx_rate, yahoo_quote_currency
 from app.services.market_calendar import completed_us_market_session
 
@@ -540,9 +540,9 @@ def observe(rule):
             expected.isoformat(),
         )
     if rule["kind"] == "rs_below":
-        from app.services.relative_strength import configured_rs_source
+        from app.services.relative_strength import get_stock_rs_rating
 
-        row = relative_strength.get_latest_rs_rating(rule["ticker"], source=configured_rs_source())
+        row = get_stock_rs_rating(rule["ticker"])
         if row is None or row.date != expected or row.rating is None:
             raise ValueError("Aktuelles RS-Rating fehlt.")
         return (
@@ -709,15 +709,30 @@ def performance(*, start: date, benchmark: str, account_id="main"):
     from app.repositories.analysis import ledger
     from app.services.portfolio_analysis import PriceBook
     from app.services.portfolio import TR_EXTERNAL_FLOW_TYPES
+    from app.domain.portfolio.trade_republic import normalize_transaction_type
 
     curve = get_portfolio_curve(start_date=start, model="execution_history")
     points = [p.model_dump() for p in curve.points]
-    statistics = curve_statistics(points, historical=curve.model == "execution_history")
+    historical = curve.model == "execution_history"
+    valued = [
+        index for index, point in enumerate(points)
+        if point["valuation_complete"] and point["depot_value"] is not None
+    ] if historical else []
+    first = next((index for index in valued if points[index]["depot_value"] > 0), None)
+    window = points[first:valued[-1] + 1] if first is not None else []
+    statistics = curve_statistics(window, historical=historical, allow_linked_gaps=True)
+    statistics.update(
+        covered_points=len(valued),
+        total_points=len(points),
+        complete=statistics["complete"] and len(window) == len(points),
+    )
     result = dict(
         **statistics,
         currency=curve.currency,
         start=points[0]["date"] if points else start.isoformat(),
         end=curve.as_of,
+        valuation_start=window[0]["date"] if window else None,
+        valuation_end=window[-1]["date"] if window else None,
         benchmark=benchmark,
         benchmark_return_pct=None,
         mwr_annual_pct=None,
@@ -726,16 +741,16 @@ def performance(*, start: date, benchmark: str, account_id="main"):
         benchmark_note="Basis: importierte TR-Ausführungen. Benchmark: Kursrendite in Depotwährung, keine Gesamtrendite inklusive Ausschüttungen.",
         points=points,
     )
-    if not points:
+    if len(window) < 2:
         return result
-    begin, end = date.fromisoformat(points[0]["date"]), date.fromisoformat(points[-1]["date"])
+    begin, end = date.fromisoformat(window[0]["date"]), date.fromisoformat(window[-1]["date"])
     histories = {
         ticker: prices.list_price_bars(ticker, start_date=begin - timedelta(days=7))
         for ticker in {benchmark, f"{curve.currency}USD=X"}
     }
     book = PriceBook(histories, {benchmark: yahoo_quote_currency(benchmark)})
     first_benchmark = historical_value(book, benchmark, 1, begin, curve.currency)
-    for point in points:
+    for point in window:
         benchmark_value = historical_value(
             book, benchmark, 1, date.fromisoformat(point["date"]), curve.currency
         )
@@ -744,37 +759,26 @@ def performance(*, start: date, benchmark: str, account_id="main"):
             if benchmark_value is not None and first_benchmark
             else None
         )
-    if points[0]["benchmark_index"] and points[-1]["benchmark_index"]:
+    if window[0]["benchmark_index"] and window[-1]["benchmark_index"]:
         result["benchmark_return_pct"] = (
-            points[-1]["benchmark_index"] / points[0]["benchmark_index"] - 1
+            window[-1]["benchmark_index"] / window[0]["benchmark_index"] - 1
         ) * 100
-    if (
-        not statistics["complete"]
-        or curve.model != "execution_history"
-        or points[0].get("depot_value") is None
-        or points[-1].get("depot_value") is None
-    ):
-        return result
-    source = ledger()
-    external = []
-    from app.domain.portfolio.trade_republic import normalize_transaction_type
-
     events = [
-        dict(date=row["date"], amount=row["net"], currency=row["currency"])
-        for row in source["events"]
+        row for row in ledger()["events"]
         if row.get("raw", {}).get("source") == "trade_republic_transactions"
-        and normalize_transaction_type(row["kind"]) in TR_EXTERNAL_FLOW_TYPES
+        and begin < row["date"] <= end
     ]
     # Transfers of securities need market-valued external flows, not their often-zero cash amount.
     if any(
-        row["kind"] in {"transfer_in", "transfer_out"} and begin < row["date"] <= end
-        for row in source["events"]
+        normalize_transaction_type(row["kind"]) in {"transfer_in", "transfer_out"}
+        for row in events
     ):
         result["note"] += (
-            " Geldgewichtete Rendite bei Wertpapierüberträgen derzeit nicht ausgewiesen."
+            " XIRR und Ergebnis nach Zahlungsströmen fehlen bei Wertpapierüberträgen ohne belegten Übertragswert."
         )
         return result
-    currencies = {row["currency"] for row in events}
+    cash_events = [row for row in events if normalize_transaction_type(row["kind"]) in TR_EXTERNAL_FLOW_TYPES]
+    currencies = {row["currency"] for row in cash_events}
     fx_histories = {
         f"{currency}USD=X": prices.list_price_bars(
             f"{currency}USD=X", start_date=begin - timedelta(days=7)
@@ -783,15 +787,15 @@ def performance(*, start: date, benchmark: str, account_id="main"):
         if currency != "USD"
     }
     fx_book = PriceBook(fx_histories, {})
-    for row in events:
-        if not begin < row["date"] <= end:
-            continue
+    external = []
+    for row in cash_events:
         rate = fx_book.fx(row["currency"], curve.currency, row["date"])
         if rate is None:
+            result["note"] += " Für XIRR und Ergebnis fehlt der Wechselkurs eines externen Zahlungsstroms."
             return result
-        external.append((row["date"], row["amount"] * rate))
+        external.append((row["date"], row["net"] * rate))
     flow = sum(v for _, v in external)
-    initial, terminal = points[0]["depot_value"], points[-1]["depot_value"]
+    initial, terminal = window[0]["depot_value"], window[-1]["depot_value"]
     result.update(
         external_flow=round(flow, 2),
         period_result=round(terminal - initial - flow, 2),

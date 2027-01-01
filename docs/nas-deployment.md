@@ -73,6 +73,11 @@ rebuilt even if the generic freshness window still marks yesterday's data as fre
 Each run resolves the complete stored US common-stock universe (up to 10,000 members), fetches only
 the missing trading days in yfinance batches, and then computes one complete Breadth and RS
 snapshot. A single-stock page refresh never overwrites this universe-wide RS percentile.
+The internal RS rating copies Fred's original scorer and qcut percentile rules, using
+independently fetched Yahoo auto_adjust=True histories and Fred's Nasdaq/profile filters.
+The technical stock/SPY line stays separate. Only completed US sessions are published.
+Model version 3 and the exact comparison are documented in
+[relative-strength-fred.md](relative-strength-fred.md).
 The freshness check follows the NYSE calendar and requires at least 95% current universe coverage
 plus the complete set of index, volatility, equal-weight and sector helper symbols. If this quality
 gate fails, Breadth and locally computed RS are not rebuilt from a partial price set.

@@ -1,3 +1,5 @@
+
+import { GlossaryLabel, GlossaryText } from "@/components/ui/explanation";
 import clsx from "clsx";
 import { Zap } from "lucide-react";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -33,17 +35,17 @@ export function PowerTrendCard({ powertrend }: { powertrend: MarketAmpelPowerTre
         <div className="flex items-center gap-2">
           <Zap size={17} className={toneText(tone)} />
           <div>
-            <div className="text-sm font-semibold text-[#172033]">Powertrend</div>
+            <div className="text-sm font-semibold text-[#172033]"><GlossaryText text={"Powertrend"} /></div>
             <div className="text-xs text-[#687386]">
               {description}
             </div>
           </div>
         </div>
-        <StatusChip tone={tone}>{label}</StatusChip>
+        <StatusChip tone={tone}><GlossaryLabel text={label} /></StatusChip>
       </div>
       <p className="mt-3 text-xs text-[#687386]">
         {powertrend.state === "under_pressure"
-          ? "Die Werte zeigen die Voraussetzungen für die Rückkehr zum vollen Powertrend. Der formale Powertrend bleibt bestehen, solange die 21-EMA nicht unter die 50-SMA fällt."
+          ? "Die Werte zeigen die vollständige 10/5-Wiederqualifikation der zusätzlichen Dashboard-Druckphase. Formal endet der Powertrend erst bei 21-EMA unter 50-SMA und negativem Tagesabschluss."
           : powertrend.state === "on"
             ? "Die vier Bedingungen waren am Startdatum vollständig erfüllt. Die Werte zeigen den aktuellen Stand; ein kürzerer Zähler beendet den Powertrend nicht."
             : "Powertrend startet, wenn alle vier Kriterien am selben bestätigten Handelstag erfüllt sind."}
@@ -72,7 +74,7 @@ export function PowerTrendCard({ powertrend }: { powertrend: MarketAmpelPowerTre
       </div>
       <p className="mt-3 text-xs leading-5 text-[#687386]">
         {powertrend.reason ||
-          "Powertrend startet erst, wenn alle vier Kriterien gleichzeitig erfüllt sind. Formal endet er bei 21-EMA unter 50-SMA."}
+          "Powertrend startet erst, wenn alle vier Kriterien gleichzeitig erfüllt sind. Formal endet er bei 21-EMA unter 50-SMA und negativem Tagesabschluss."}
       </p>
 
     </div>
@@ -82,7 +84,7 @@ export function PowerTrendCard({ powertrend }: { powertrend: MarketAmpelPowerTre
 function PowerTrendCheck({ label, passed, value }: { label: string; passed: boolean; value: string }) {
   return (
     <div className="rounded-xl border border-white/70 bg-white/70 px-3 py-2.5">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#687386]">{label}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className={clsx("mt-1 text-sm font-semibold", passed ? "text-[#059669]" : "text-[#64748b]")}>{value}</div>
     </div>
   );

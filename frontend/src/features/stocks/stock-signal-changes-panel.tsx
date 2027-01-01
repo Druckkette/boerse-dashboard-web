@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CircleMinus, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
@@ -35,7 +37,7 @@ export function StockSignalChangesPanel({ ticker }: { ticker: string }) {
         const Icon = style.icon;
         return <div key={`${item.label}-${index}`} data-effect={item.effect} className={`flex min-w-0 gap-2 rounded-[9px] px-3 py-2 ${style.background}`}>
           <Icon aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${style.color}`} />
-          <div className="min-w-0 break-words"><div className={`text-sm font-medium ${style.color}`}>{presentation.title}: {item.label}</div>
+          <div className="min-w-0 break-words"><div className={`text-sm font-medium ${style.color}`}>{presentation.title}: <GlossaryLabel text={item.label} /></div>
             <div className="mt-0.5 text-xs leading-5 text-[#687386]">{item.detail}</div></div>
         </div>;
       })}</div> : <div className="rounded-[9px] bg-[#f7f9fb] px-3 py-2 text-sm text-[#687386]">Keine Regel oder kein Chartsignal hat seinen Zustand geändert.</div>}

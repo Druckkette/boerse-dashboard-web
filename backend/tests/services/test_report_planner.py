@@ -15,6 +15,8 @@ def test_planner_covers_every_freshness_ticker_and_skips_etfs(monkeypatch):
         def scalars(self, query):
             return SimpleNamespace(all=lambda: [])
 
+    monkeypatch.setattr("app.services.statement_review.schedule_reviews", lambda *args: {})
+    monkeypatch.setattr(Session, "commit", lambda self: None, raising=False)
     queued = []
     monkeypatch.setattr(planner, 'SessionLocal', Session)
     monkeypatch.setattr(planner, '_tracked_fundamental_tickers', lambda db: ['EC', 'PNDRY', 'ARKK.L', 'ZPDH.DE'])

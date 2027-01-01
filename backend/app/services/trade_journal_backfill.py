@@ -29,13 +29,14 @@ from app.domain.stocks.assessment import compute_stock_assessment
 from app.domain.stocks.relative_strength import compute_relative_strength_line
 from app.services.market import _build_ampel_warning_checks, _selected_market_ampel_logic, _trend_ampel_metrics
 from app.services.stocks import _fundamentals_context, _rs_context, _assessment_score_weights
-from app.repositories.relative_strength import RsRatingRow
+from app.repositories.relative_strength import RsRatingRow, valid_computed_for_session
+from app.services.relative_strength import configured_rs_source
 from app.services.market_calendar import previous_us_market_session_date
 from app.services.fx import yahoo_quote_currency
 
 
 RULESET = "journal_reconstruction_v2_current_rules"
-MARKET_RULESET = "journal_market_reconstruction_v3"
+MARKET_RULESET = "journal_market_reconstruction_v4"
 
 
 def backfill_trade_journal_contexts(
@@ -57,6 +58,7 @@ def backfill_trade_journal_contexts(
             "missing": 0,
             "errors": [],
         }
+        rs_source = configured_rs_source()
         stock_cache = {}
         market_cache = {}
         for entry in entries:
@@ -65,7 +67,7 @@ def backfill_trade_journal_contexts(
                 cutoff = datetime.combine(session_date, time.max, tzinfo=UTC)
                 stock_key = (entry.ticker, session_date)
                 if stock_key not in stock_cache:
-                    stock_cache[stock_key] = _stock_context(db, entry, session_date, cutoff)
+                    stock_cache[stock_key] = _stock_context(db, entry, session_date, cutoff, rs_source=rs_source)
                 if session_date not in market_cache:
                     market_cache[session_date] = _market_context(db, session_date, cutoff)
                 stock = stock_cache[stock_key]
@@ -88,7 +90,9 @@ def backfill_trade_journal_contexts(
         return result
 
 
-def _stock_context(db, entry: TradeJournalEntry, session_date: date, cutoff: datetime) -> dict:
+def _stock_context(
+    db, entry: TradeJournalEntry, session_date: date, cutoff: datetime, *, rs_source: str | None = None,
+) -> dict:
     archived = db.scalar(
         select(StockAssessmentHistory)
         .where(
@@ -142,10 +146,16 @@ def _stock_context(db, entry: TradeJournalEntry, session_date: date, cutoff: dat
 
     rating = None
     if instrument is not None:
+        selected = rs_source or configured_rs_source()
+        eligible = RsRating.source == selected
+        if selected == "csv_latest":
+            # Never fill a historical gap with a rating from a later session.
+            eligible = eligible | valid_computed_for_session(session_date)
         rating = db.scalar(
             select(RsRating)
-            .where(RsRating.instrument_id == instrument.id, RsRating.date <= session_date)
-            .order_by(desc(RsRating.date))
+            .where(RsRating.instrument_id == instrument.id, RsRating.date <= session_date,
+                   RsRating.rating.is_not(None), eligible)
+            .order_by(desc(RsRating.source == selected), desc(RsRating.date))
             .limit(1)
         )
     if rating is None:
@@ -301,7 +311,7 @@ def _market_context(db, session_date: date, cutoff: datetime) -> dict:
     benchmark_return = None
     if len(spy_bars) == 2 and spy_bars[0].close is not None and spy_bars[1].close is not None:
         benchmark_return = _return(float(spy_bars[0].close), float(spy_bars[1].close))
-    trend_bars = _bars_for_ticker(db, "^GSPC", session_date, 800)
+    trend_bars = _bars_for_ticker(db, "^GSPC", session_date, None)
     stored_metrics = (snapshot.metrics_json or {}) if snapshot else {}
     stored_trend = stored_metrics.get("trend_ampel") or {}
     recorded_logic = stored_metrics.get("market_ampel_logic") or stored_trend.get("logic")
@@ -356,6 +366,9 @@ def _market_context(db, session_date: date, cutoff: datetime) -> dict:
                   if len(points) >= 200 else {}),
         "market_ampel_logic": logic,
         "market_ampel_ruleset": AMPEL_RULESET_VERSION,
+        "powertrend_ruleset": POWER_TREND_RULESET_VERSION,
+        "calculation_origin": "reconstruction_current_rules",
+        "calculation_notice": f"Historische Kurse neu berechnet mit {AMPEL_RULESET_VERSION}; keine Aussage über die damals angezeigte Ampelfarbe.",
         "logic_origin": logic_origin,
         "historical_logic_known": historical_logic_known,
         "market_warning_checks": market_checks,
@@ -379,12 +392,14 @@ def _market_context(db, session_date: date, cutoff: datetime) -> dict:
     }
 
 
-def _bars_for_ticker(db, ticker: str, session_date: date, limit: int) -> list:
-    return list(db.scalars(
-        select(PriceBar).join(Instrument, PriceBar.instrument_id == Instrument.id)
+def _bars_for_ticker(db, ticker: str, session_date: date, limit: int | None) -> list:
+    statement = select(PriceBar).join(Instrument, PriceBar.instrument_id == Instrument.id)
+    statement = (statement
         .where(Instrument.ticker == ticker, PriceBar.date <= session_date)
-        .order_by(desc(PriceBar.date)).limit(limit)
-    ).all())[::-1]
+        .order_by(desc(PriceBar.date), desc(PriceBar.fetched_at), desc(PriceBar.id)))
+    if limit is not None:
+        statement = statement.limit(limit)
+    return list(db.scalars(statement).all())[::-1]
 
 
 def _store_context(db, entry_id: str, block_type: str, context: dict) -> bool:

@@ -17,12 +17,9 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch):
     values, manual_inputs = {}, {}
-    def write_settings(next_values):
-        values.clear()
-        values.update(next_values)
-        return dict(values)
+    from contextlib import nullcontext
     monkeypatch.setattr(settings_service.settings_repository, 'read_settings', lambda: dict(values))
-    monkeypatch.setattr(settings_service.settings_repository, 'write_settings', write_settings)
+    monkeypatch.setattr(settings_service.settings_repository, "edit_settings", lambda: nullcontext(values))
     monkeypatch.setattr(service.portfolio_repository, 'list_open_positions', fixture_positions)
     monkeypatch.setattr(service.prices_repository, 'list_price_bars', fixture_price_bars)
     monkeypatch.setattr(sell_state, 'get_manual_input', lambda ticker: manual_inputs.get(ticker))

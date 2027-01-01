@@ -1,3 +1,8 @@
+from typing import Literal
+
+MarketAmpelLogic = Literal["current", "ibd"]
+DEFAULT_MARKET_AMPEL_LOGIC: MarketAmpelLogic = "ibd"
+
 DEFAULT_MARKET_UNIVERSE_KEY = "us_common_stocks"
 
 DEFAULT_MARKET_UNIVERSE_TICKERS = [

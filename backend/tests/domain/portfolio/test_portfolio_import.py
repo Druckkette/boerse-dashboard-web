@@ -26,6 +26,13 @@ REFERENCE_TR_EXPORT = next(
 @pytest.fixture(autouse=True)
 def fixed_fx_rate(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.repositories import tr_import
+    from app.services import money
+    def observed(source, target, *, on=None):
+        assert on is not None
+        return portfolio_service.get_eur_usd_rate()
+    monkeypatch.setattr(money,"conversion",observed)
+    actual=portfolio_service.conversion
+    monkeypatch.setattr(portfolio_service, "conversion", lambda *a, **k: observed(*a, **k) if k.get("on") else actual(*a, **k))
     monkeypatch.setattr("app.services.tr_import_mapping.search_isin", lambda *args: {"ticker": "", "candidates": [], "message": "Test: kein Treffer"})
     monkeypatch.setattr(tr_import, "merged_rows", lambda rows: rows)
     monkeypatch.setattr(
@@ -230,7 +237,7 @@ def test_buy_strength_overview_detects_recent_manual_and_imported_positions(monk
 
     monkeypatch.setattr(portfolio_service.portfolio_repository, "list_open_positions", lambda: rows)
     monkeypatch.setattr(portfolio_service.prices_repository, "list_price_bars", lambda ticker, start_date=None: _buy_strength_price_bars(today=today, direction="up"))
-    monkeypatch.setattr(portfolio_service.relative_strength_repository, "get_latest_rs_rating", lambda ticker: _rs_row(today=today, direction="up"))
+    monkeypatch.setattr(portfolio_service, "get_stock_rs_rating", lambda ticker: _rs_row(today=today, direction="up"))
 
     overview = portfolio_service.get_buy_strength_overview()
 
@@ -267,7 +274,7 @@ def test_buy_strength_assessment_flags_positive_purchase_behavior(monkeypatch: p
     )
     monkeypatch.setattr(portfolio_service.portfolio_repository, "list_open_positions", lambda: [row])
     monkeypatch.setattr(portfolio_service.prices_repository, "list_price_bars", lambda ticker, start_date=None: _buy_strength_price_bars(today=today, direction="up"))
-    monkeypatch.setattr(portfolio_service.relative_strength_repository, "get_latest_rs_rating", lambda ticker: _rs_row(today=today, direction="up"))
+    monkeypatch.setattr(portfolio_service, "get_stock_rs_rating", lambda ticker: _rs_row(today=today, direction="up"))
 
     assessment = portfolio_service.get_buy_strength_assessment("nvda")
 
@@ -294,7 +301,7 @@ def test_buy_strength_assessment_flags_post_buy_weakness(monkeypatch: pytest.Mon
     )
     monkeypatch.setattr(portfolio_service.portfolio_repository, "list_open_positions", lambda: [row])
     monkeypatch.setattr(portfolio_service.prices_repository, "list_price_bars", lambda ticker, start_date=None: _buy_strength_price_bars(today=today, direction="down"))
-    monkeypatch.setattr(portfolio_service.relative_strength_repository, "get_latest_rs_rating", lambda ticker: _rs_row(today=today, direction="down"))
+    monkeypatch.setattr(portfolio_service, "get_stock_rs_rating", lambda ticker: _rs_row(today=today, direction="down"))
 
     assessment = portfolio_service.get_buy_strength_assessment("WEAK")
 
@@ -650,7 +657,7 @@ def test_trade_republic_import_converts_eur_prices_to_usd(monkeypatch: pytest.Mo
             file_name="tr-eur.csv",
             content=content,
             dry_run=True,
-            replace_open_positions=False,
+            replace_open_positions=True,
         )
     )
 
@@ -658,7 +665,7 @@ def test_trade_republic_import_converts_eur_prices_to_usd(monkeypatch: pytest.Mo
     assert result.positions[0].ticker == "NVDA"
     assert result.positions[0].entry_price == pytest.approx(110.0)
     assert result.positions[0].currency == "USD"
-    assert any("EUR/USD 1.1000" in warning for warning in result.warnings)
+    assert any("EUR/USD-Kurs vor jedem Kauf" in warning for warning in result.warnings)
 
 
 @pytest.mark.skipif(not REFERENCE_TR_EXPORT.exists(), reason="Reference Streamlit TR export is not checked out locally.")
@@ -803,3 +810,39 @@ def _rs_row(*, today: date, direction: str):
             }
         )
     return SimpleNamespace(metadata_json={"rs_history": history})
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_synthetic_large_mixed_import(monkeypatch, preview):
+    # Synthetic data covering large files, position reconstruction and routing.
+    # Historical broker-specific fields still require the optional original.
+    isins = ["US67066G1040", "US03831W1080", "US92537N1081", "CA15101Q2071",
+             "CNE1000003X6", "IE000GA3D489", "US2193501051", "US0937121079",
+             "US5128073062", "US5951121038", "US5738741041", "US04626A1034"]
+    rows = ["date,datetime,type,asset_class,name,symbol,shares,price,currency,amount,fee,tax,transaction_id"]
+    for i in range(2316):
+        isin = isins[i % 12]
+        day = date(2025,1,1) + timedelta(days=i // 12)
+        rows.append(f"{day},{day}T15:00:00Z,BUY,STOCK,Sample,{isin},1,10,EUR,-10,-1,0,sample-{i}")
+    rows.append("2025-08-01,2025-08-01T10:00:00Z,BUY,DERIVATIVE,Sample,DE000VK64E00,1,2,EUR,-2,-1,0,sample-d")
+    captured = []
+    def save(**kwargs):
+        captured.append(kwargs)
+        return TradeRepublicImportResult(import_id="sample", rows_imported=len(kwargs["positions"]),
+                                        transactions_imported=len(kwargs["transactions"]))
+    monkeypatch.setattr(portfolio_service.portfolio_repository, "list_isin_mappings", lambda: {})
+    monkeypatch.setattr(portfolio_service.portfolio_repository, "import_trade_republic_transactions", save)
+    result = portfolio_service.import_trade_republic_transaction_export(TradeRepublicTransactionImportRequest(
+        file_name="synthetic.csv", content="\n".join(rows), dry_run=preview, replace_open_positions=True))
+    assert result.ok and result.transactions_total == result.rows_total == 2317
+    assert {p.ticker for p in result.positions} == {"NVDA","APP","VRT","CLS","2318.HK","ARKK.L",
+        "GLW","BE","LRCX","MU","MRVL","ALAB"}
+    assert len(result.positions) == 12 and all(p.shares == 193 for p in result.positions)
+    assert [p.asset_class for p in result.skipped_positions] == ["DERIVATIVE"]
+    assert result.cash_balance_estimate == -2316 * 11 - 3
+    if preview:
+        assert not captured
+    else:
+        assert result.rows_imported == 12 and len(captured) == 1
+        assert len(captured[0]["transactions"]) == 2317
+        assert captured[0]["replace_open_positions"] and captured[0]["mappings"]["US67066G1040"] == "NVDA"

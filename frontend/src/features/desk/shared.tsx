@@ -1,5 +1,8 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   cloneElement,
@@ -10,6 +13,17 @@ import {
 } from "react";
 import { deskApi, type DeskState } from "@/lib/desk";
 import { useBetaMode } from "@/components/beta-mode-provider";
+import { useProductUi } from "@/components/ui/ui-mode-provider";
+import styles from "@/components/ui/journal-shell.module.css";
+import helpStyles from "./field-help.module.css";
+
+const deskLinks = [
+  ["/workspace", "Watchlists & Pläne"],
+  ["/alerts", "Alarmzentrale"],
+  ["/calendar", "Kalender"],
+  ["/portfolio/performance", "Performance"],
+  ["/portfolio/accounts", "Weitere Depots"],
+] as const;
 
 export function useDesk() {
   const beta = useBetaMode();
@@ -39,23 +53,11 @@ export function useDeskChange<T>(operation: (value: T) => Promise<DeskState>) {
   });
 }
 export function DeskLinks() {
+  const pathname = usePathname();
+  const product = useProductUi();
   return (
-    <nav aria-label="Arbeitsbereich" className="flex flex-wrap gap-2 text-sm">
-      <Link className="app-button" href="/workspace">
-        Watchlists & Pläne
-      </Link>
-      <Link className="app-button" href="/alerts">
-        Alarmzentrale
-      </Link>
-      <Link className="app-button" href="/calendar">
-        Kalender
-      </Link>
-      <Link className="app-button" href="/portfolio/performance">
-        Performance
-      </Link>
-      <Link className="app-button" href="/portfolio/accounts">
-        Weitere Depots
-      </Link>
+    <nav aria-label="Arbeitsbereich" className={product ? styles.deskNav : "flex flex-wrap gap-2 text-sm"}>
+      {deskLinks.map(([href, label]) => <Link key={href} href={href} className={product ? undefined : "app-button"} aria-current={pathname === href ? "page" : undefined}>{label}</Link>)}
     </nav>
   );
 }
@@ -69,8 +71,8 @@ export function Panel({
   id?: string;
 }) {
   return (
-    <section id={id} className="dashboard-section space-y-4 scroll-mt-32">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <section id={id} className={`${styles.deskPanel} dashboard-section space-y-4 scroll-mt-32`}>
+      <h2 className="text-lg font-semibold"><GlossaryLabel text={title} /></h2>
       {children}
     </section>
   );
@@ -89,25 +91,27 @@ export function Failure({ error }: { error: unknown }) {
 }
 export function Field({
   label,
+  help,
   children,
 }: {
   label: string;
+  help?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <div className="grid min-w-0 gap-1 text-sm">
-      <label htmlFor={id}>{label}</label>
+    <div className={`grid min-w-0 gap-1 text-sm${help ? ` ${helpStyles.anchor}` : ""}`}>
+      <label htmlFor={id}><GlossaryLabel text={label} explanation={help} /></label>
       {isValidElement(children)
         ? cloneElement(children as ReactElement<{ id: string }>, { id })
         : children}
     </div>
   );
 }
-export function Metric({ label, value }: { label: string; value: string }) {
+export function Metric({ label, value, help }: { label: string; value: string; help?: string }) {
   return (
-    <div className="rounded-xl border border-[#e3e8ef] bg-white p-4">
-      <p className="text-sm text-[#526174]">{label}</p>
+    <div className={`${styles.deskMetric} rounded-xl border border-[#e3e8ef] bg-white p-4${help ? ` ${helpStyles.anchor}` : ""}`}>
+      <p className="text-sm text-[#526174]"><GlossaryLabel text={label} explanation={help} /></p>
       <p className="mt-2 break-words text-xl font-semibold tabular-nums">
         {value}
       </p>

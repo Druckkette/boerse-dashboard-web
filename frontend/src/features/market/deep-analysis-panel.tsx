@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, RotateCw } from "lucide-react";
@@ -80,8 +82,7 @@ export function DeepAnalysisPanel({ ticker = "^GSPC" }: { ticker?: string }) {
         <summary className="cursor-pointer list-none px-5 py-4">
           <span className="block text-base font-semibold">Kennzahlen der Tiefenanalyse erklärt</span>
           <span className="mt-1 block text-sm leading-6 text-[var(--muted)]">
-            McClellan, NH/NL, Prozentwerte über gleitenden Durchschnitten und Deemer Ratio entsprechen dem Streamlit-Bereich.
-          </span>
+            <GlossaryText text={" McClellan, NH/NL, Prozentwerte über gleitenden Durchschnitten und Deemer Ratio entsprechen dem Streamlit-Bereich. "} /></span>
         </summary>
         <div className="grid gap-3 border-t border-[var(--border)] p-5 md:grid-cols-2 xl:grid-cols-5">
           <GlossaryCard title="McClellan Osc." text="A/D-Momentum aus Advancern minus Decliners; über 0 ist konstruktiv." />
@@ -142,7 +143,7 @@ function MetaTile({
 }) {
   return (
     <div className={["rounded border bg-[var(--panel)] p-3", cardClass(tone)].join(" ")}>
-      <div className="text-xs uppercase text-[var(--muted)]">{label}</div>
+      <div className="text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={label} /></div>
       <div className={["mt-2 text-xl font-semibold tracking-normal tabular-nums", toneText(tone)].join(" ")}>{value}</div>
       <div className="mt-1 text-xs leading-5 text-[var(--muted)]">{detail}</div>
     </div>
@@ -162,7 +163,7 @@ function MetricGrid({ metrics }: { metrics: MarketDeepAnalysisMetric[] }) {
       {metrics.map((metric) => (
         <div key={metric.label} className={["rounded border bg-[var(--panel)] p-4", cardClass(metric.tone)].join(" ")}>
           <div className="mb-3 flex items-start justify-between gap-3">
-            <div className="text-xs uppercase text-[var(--muted)]">{metric.label}</div>
+            <div className="text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={metric.label} /></div>
             <StatusChip tone={metric.tone}>{toneLabel(metric.tone)}</StatusChip>
           </div>
           <div className={["text-2xl font-semibold tracking-normal tabular-nums", toneText(metric.tone)].join(" ")}>
@@ -271,7 +272,7 @@ function DeepChecks({ checks }: { checks: MarketDeepAnalysisCheck[] }) {
                 <CircleAlert className="mt-0.5 shrink-0 text-[var(--yellow)]" size={18} />
               )}
               <div className="min-w-0">
-                <div className="text-sm font-medium text-[var(--text)]">{check.label}</div>
+                <div className="text-sm font-medium text-[var(--text)]"><GlossaryLabel text={check.label} explanation={check.detail} /></div>
                 <div className="mt-1 text-xs leading-5 text-[var(--muted)]">{check.detail}</div>
               </div>
             </div>
@@ -285,7 +286,7 @@ function DeepChecks({ checks }: { checks: MarketDeepAnalysisCheck[] }) {
 function GlossaryCard({ text, title }: { text: string; title: string }) {
   return (
     <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-4">
-      <div className="text-sm font-semibold text-[var(--text)]">{title}</div>
+      <div className="text-sm font-semibold text-[var(--text)]"><GlossaryLabel text={title} /></div>
       <div className="mt-2 text-xs leading-5 text-[var(--muted)]">{text}</div>
     </div>
   );

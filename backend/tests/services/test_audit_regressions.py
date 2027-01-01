@@ -105,7 +105,8 @@ def test_curve_failure_does_not_fall_back_to_current_holdings(monkeypatch):
     monkeypatch.setattr(portfolio.portfolio_repository, "list_open_positions", lambda: pytest.fail("Historical failure must not load current holdings"))
     result = portfolio.get_portfolio_curve()
     assert result.data_status == "missing"
-    assert "duplicate labels" in result.message
+    assert "denselben Stichtag" in result.message
+    assert "duplicate labels" not in result.message
 
 
 def test_header_does_not_compute_a_full_diagnosis(monkeypatch):
@@ -170,3 +171,27 @@ def test_unchanged_13f_artifacts_are_not_written_again(monkeypatch):
     assert result["records_written"] == 0
     assert result["source_unchanged"]
     assert result["metadata"]["current_period"] == "2026-03-31"
+
+
+@pytest.mark.parametrize("hour,minute,expected_status", [(20, 30, "fresh"), (21, 1, "stale")])
+def test_assessment_checks_rs_against_the_last_completed_session(monkeypatch, hour, minute, expected_status):
+    from app.services import assessment_quality, market_calendar
+
+    now = datetime(2026, 11, 17, hour, minute, tzinfo=UTC)
+    monkeypatch.setattr(
+        assessment_quality, "expected_us_market_session", lambda: market_calendar.expected_us_market_session(now),
+    )
+    monkeypatch.setattr(
+        assessment_quality, "completed_us_market_session", lambda: market_calendar.completed_us_market_session(now),
+    )
+    rs = {
+        "source": "computed", "as_of": "2026-11-16", "line_as_of": "2026-11-16",
+        "ema21": 101, "rs_line_last": 105,
+    }
+    quality = dependency_quality({}, {}, rs, today=now.date())
+    assert quality["rs"]["status"] == expected_status
+    assert quality["rs_line"]["status"] == expected_status
+
+    external = dependency_quality({}, {}, {**rs, "source": "csv_latest"}, today=now.date())
+    assert external["rs"]["status"] == "fresh"
+    assert external["rs_line"]["status"] == expected_status

@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, CircleDashed, RotateCw } from "lucide-react";
@@ -98,7 +100,7 @@ function Checklist({ checks }: { checks: MarketDiagnosticCheck[] }) {
           <div key={`${check.category}-${check.label}`} className="rounded border border-[var(--border)] bg-[var(--panel)] p-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-sm font-medium text-[var(--text)]">{check.label}</div>
+                <div className="text-sm font-medium text-[var(--text)]"><GlossaryLabel text={check.label} explanation={check.detail} /></div>
                 <div className="mt-1 text-xs leading-5 text-[var(--muted)]">{check.detail}</div>
               </div>
               <CheckIcon passed={check.passed} tone={check.tone} />
@@ -135,7 +137,7 @@ function SectorRotation({
           {groups.map((group) => (
             <div key={group.group}>
               <div className="mb-2 flex items-center justify-between gap-3 text-xs uppercase text-[var(--muted)]">
-                <span>{group.label}</span>
+                <span><GlossaryLabel text={group.label} /></span>
                 <span className={pctClass(group.avg_return_10d_pct)}>{formatPct(group.avg_return_10d_pct)}</span>
               </div>
               <div className="space-y-2">

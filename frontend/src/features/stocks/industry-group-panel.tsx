@@ -1,4 +1,7 @@
 "use client";
+import { Badge } from "@/components/studio/badge";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -17,7 +20,7 @@ export function IndustryGroupPanel({ ticker }: { ticker: string }) {
     return <section className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 text-sm text-[#687386]">Industry Group wird geladen…</section>;
   }
   if (query.isError || !query.data) {
-    return <section className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 text-sm text-[#687386]">Für diese Aktie ist noch kein Industry-Group-RS verfügbar.</section>;
+    return <section className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 text-sm text-[#687386]"><GlossaryText text={"Für diese Aktie ist noch kein Industry-Group-RS verfügbar."} /></section>;
   }
 
   const { group, stock, top_stocks: topStocks } = query.data;
@@ -69,7 +72,7 @@ export function IndustryGroupPanel({ ticker }: { ticker: string }) {
               ].join(" ")}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="font-semibold text-[#172033]">#{item.group_rank} {item.ticker}</div>
+                <div className="flex items-center gap-2 font-semibold text-[#172033]"><Badge ticker={item.ticker}/>#{item.group_rank} {item.ticker}</div>
                 {item.ticker === clean && <span className="text-[10px] font-semibold uppercase tracking-wide text-[#0f766e]">Aktuelle Aktie</span>}
               </div>
               <div className="mt-1 truncate text-xs text-[#687386]" title={item.name}>{item.name}</div>
@@ -86,13 +89,13 @@ export function IndustryGroupPanel({ ticker }: { ticker: string }) {
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-[10px] border border-[#e3e8ef] bg-[#f9fbfc] p-3"><div className="text-xs text-[#687386]">{label}</div><div className="mt-1 text-lg font-semibold text-[#172033]">{value}</div></div>;
+  return <div className="rounded-[10px] border border-[#e3e8ef] bg-[#f9fbfc] p-3"><div className="text-xs text-[#687386]"><GlossaryLabel text={label} /></div><div className="mt-1 text-lg font-semibold text-[#172033]">{value}</div></div>;
 }
 
 function ReturnTile({ label, value }: { label: string; value?: number | null }) {
   const text = formatPct(value);
   const tone = typeof value === "number" ? (value >= 0 ? "text-emerald-700" : "text-rose-700") : "text-[#687386]";
-  return <div className="rounded-[10px] border border-[#e3e8ef] px-3 py-2"><div className="text-xs text-[#687386]">{label}</div><div className={`mt-1 font-semibold tabular-nums ${tone}`}>{text}</div></div>;
+  return <div className="rounded-[10px] border border-[#e3e8ef] px-3 py-2"><div className="text-xs text-[#687386]"><GlossaryLabel text={label} /></div><div className={`mt-1 font-semibold tabular-nums ${tone}`}>{text}</div></div>;
 }
 
 function formatPct(value?: number | null) {

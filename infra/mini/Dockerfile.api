@@ -1,0 +1,9 @@
+# The local base supplies the pinned Python dependencies, browsers and native libraries.
+FROM dashboard-shared:base-d4af396910e37e75
+WORKDIR /app
+RUN rm -rf /app/app /app/build /usr/local/lib/python3.12/site-packages/app /app/tests \
+    && useradd --system --home /tmp member
+COPY backend/app /app/app
+COPY backend/docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY frontend/src/lib/beta/api-policy.json /app/app/beta_api_policy.json
+RUN chmod -R a+rX /app/app && chmod 755 /app/docker-entrypoint.sh

@@ -39,13 +39,13 @@ const points = Array.from({ length: 30 }, (_, i) => ({
   positions_value: 500,
   cash: 500,
 }));
-async function portfolio(page: Page) {
+async function portfolio(page: Page, positions: (Omit<typeof position, "stop_price"> & { stop_price: number | null })[] = [position]) {
   await page.route("**/api/v1/portfolio/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("snapshot"))
       return route.fulfill({
         json: {
-          positions: [position],
+          positions,
           kpis: [
             {
               label: "Depotwert",
@@ -99,6 +99,49 @@ async function portfolio(page: Page) {
     });
   });
 }
+
+test("depot shortcuts filter positions and load analysis on demand", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await portfolio(page, [position, { ...position, ticker: "OPEN", name: "Offene Prüfung", stop_price: null, status: "risk" }]);
+  await page.route("**/api/v1/portfolio/analysis?**", route => route.fulfill({ status: 503, json: { detail: "Testantwort" } }));
+  const requested = new Set<string>();
+  page.on("request", request => requested.add(new URL(request.url()).pathname));
+  await page.goto("/portfolio");
+  await expect(page.getByRole("heading", { name: "Positionen", exact: true })).toBeVisible();
+  expect(requested.has("/api/v1/portfolio/analysis")).toBe(false);
+  expect(requested.has("/api/v1/portfolio/buy-strength")).toBe(false);
+
+  await page.getByRole("link", { name: "1 Position ohne Stopp" }).click();
+  await expect(page.getByRole("button", { name: /Ohne Stopp/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#positionen").getByRole("link", { name: "OPEN", exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.locator("#positionen").getByRole("link", { name: "TEST", exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Position suchen" }).fill("XYZ");
+  await expect(page.getByText("Keine Position entspricht der Auswahl.")).toBeVisible();
+  await page.getByRole("button", { name: "Filter zurücksetzen" }).click();
+  await expect(page.getByText("2 von 2 angezeigt")).toBeVisible();
+
+  const analysis = page.waitForRequest(request => new URL(request.url()).pathname === "/api/v1/portfolio/analysis");
+  await page.getByRole("navigation", { name: "Depot Bereiche" }).getByRole("link", { name: "Depotanalyse" }).click();
+  await analysis;
+  await expect(page.getByRole("button", { name: "Szenarien", exact: true })).toBeVisible();
+});
+
+test("depot uses matching surfaces in system dark mode", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await portfolio(page);
+  await page.goto("/portfolio");
+  const depot = page.getByRole("region", { name: "Mein Depot" });
+  await page.getByRole("button", { name: "TEST Positionsdetails" }).click();
+  const stop = page.getByRole("textbox", { name: "TEST Stopp EUR", exact: true }).filter({ visible: true });
+  const navigation = page.getByRole("navigation", { name: "Mobile Hauptnavigation" });
+  await expect(depot).toHaveCSS("background-color", "rgb(27, 37, 43)");
+  await expect(navigation).toHaveCSS("background-color", "rgb(27, 37, 43)");
+  await expect(stop).toHaveCSS("background-color", "rgb(36, 50, 58)");
+  await expect(stop).toHaveCSS("color", "rgb(238, 244, 245)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(depot).toHaveCSS("background-color", "rgb(242, 245, 245)");
+});
 for (const width of [320, 390, 844, 1440])
   test(`new presentation fits ${width}px, switch persists and writes no financial data`, async ({
     page,
@@ -143,12 +186,12 @@ for (const width of [320, 390, 844, 1440])
         exact: true,
       })
       .click();
-    await expect(page.locator("html")).toHaveAttribute("data-ui", "classic");
+    await expect(page.locator("html")).toHaveAttribute("data-design", "journal");
     await page.reload();
-    await expect(page.locator("html")).toHaveAttribute("data-ui", "classic");
+    await expect(page.locator("html")).toHaveAttribute("data-design", "journal");
     if (width < 1024)
       await expect(
-        page.getByRole("combobox", { name: "Bereich öffnen" }),
+        page.getByRole("navigation", { name: "Mobile Hauptnavigation" }),
       ).toBeVisible();
     await showDisplaySettings(page);
     await page
@@ -173,6 +216,7 @@ test("stop draft survives focus changes, blocks view switching and saves only ex
     return route.fulfill({ status: 503, json: { detail: "Testfehler" } });
   });
   await page.goto("/portfolio");
+  await page.getByRole("button", { name: "TEST Positionsdetails" }).click();
   const stop = page
     .getByRole("textbox", { name: "TEST Stopp EUR", exact: true })
     .filter({ visible: true });
@@ -189,7 +233,7 @@ test("stop draft survives focus changes, blocks view switching and saves only ex
     .filter({ visible: true })
     .click();
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toEqual({ stop_price: 13.25 });
+  expect(writes[0]).toEqual({ stop_price: 13.25, currency: position.currency });
   await expect(stop).toHaveValue("13.25");
   await expect(stop).toBeEnabled();
   await stop.press("Escape");
@@ -343,7 +387,7 @@ test("mobile beta More menu and classic fallback contain no private destinations
       await menu
         .locator("a")
         .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
-    ).toEqual(["/sectors", "/industry-groups", "/chart-analysis"]);
+    ).toEqual(["/sectors", "/industry-groups", "/chart-analysis", "/glossary"]);
     await page.keyboard.press("Escape");
     await expect(menu).not.toBeVisible();
     await showDisplaySettings(page);
@@ -351,7 +395,7 @@ test("mobile beta More menu and classic fallback contain no private destinations
       .getByRole("button", { name: "Zur klassischen Ansicht wechseln" })
       .click();
     await expect(
-      page.getByRole("combobox", { name: "Bereich öffnen" }),
+      page.getByRole("navigation", { name: "Mobile Hauptnavigation" }),
     ).toBeVisible();
     await expect(page.locator("main")).not.toContainText("Mein Depot");
   } finally {
@@ -391,7 +435,7 @@ for (const width of [320, 390])
         .getByRole("button", { name: "Zur klassischen Ansicht wechseln" })
         .click();
       await page.reload();
-      await expect(page.locator("html")).toHaveAttribute("data-ui", "classic");
+      await expect(page.locator("html")).toHaveAttribute("data-design", "journal");
       await expect(
         page.getByLabel("TR-CSV auswählen", { exact: true }),
       ).toBeEnabled();
@@ -487,9 +531,8 @@ test("settings save bar appears only for drafts, avoids navigation and preserves
   await risk.fill("1.5");
   await expect(save).toBeEnabled();
   await showDisplaySettings(page);
-  for (const area of ["main > header", "#darstellung"]) {
-    await expect(page.locator(area).getByRole("button", { name: "Zur klassischen Ansicht wechseln" })).toBeDisabled();
-  }
+  await expect(page.locator("main > header").getByRole("button", { name: "Zur klassischen Ansicht wechseln" })).toBeDisabled();
+  await expect(page.locator("#darstellung").getByRole("button", { name: /^Klassisches Design/ })).toBeDisabled();
   await save.click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Testfehler beim Speichern" }),
@@ -500,9 +543,8 @@ test("settings save bar appears only for drafts, avoids navigation and preserves
   await expect(risk).toHaveValue("1");
   await expect(save).toHaveCount(0);
   await showDisplaySettings(page);
-  for (const area of ["main > header", "#darstellung"]) {
-    await expect(page.locator(area).getByRole("button", { name: "Zur klassischen Ansicht wechseln" })).toBeEnabled();
-  }
+  await expect(page.locator("main > header").getByRole("button", { name: "Zur klassischen Ansicht wechseln" })).toBeEnabled();
+  await expect(page.locator("#darstellung").getByRole("button", { name: /^Klassisches Design/ })).toBeEnabled();
 });
 
 test("a touch swipe across the chart scrolls the page and enlarged content still fits", async ({
@@ -569,6 +611,7 @@ test("mobile stock assessment precedes details and uses a native area selector",
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/v1/**", (route) => {
@@ -610,6 +653,12 @@ test("mobile stock assessment precedes details and uses a native area selector",
       exact: true,
     }),
   ).toBeVisible();
+  await expect(page.getByText("Chartwerkzeuge · Marken, Vorlagen & Export", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-chart-readout="true"]')).toHaveCSS("background-color", "rgb(36, 50, 58)");
+  const periods = page.getByRole("group", { name: "Chartzeitraum", exact: true });
+  await expect(periods.getByRole("button", { name: "63 Handelstage", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await periods.getByRole("button", { name: "126 Handelstage", exact: true }).click();
+  await expect(periods.getByRole("button", { name: "126 Handelstage", exact: true })).toHaveAttribute("aria-pressed", "true");
   await select.selectOption("overview");
   await expect(
     page.getByRole("heading", { name: "Aktienbewertung", exact: true }),
@@ -649,4 +698,114 @@ test("a desktop stop draft survives a fresh snapshot with a changed quote", asyn
   await expect(
     page.getByRole("button", { name: "Zur klassischen Ansicht wechseln" }),
   ).toBeDisabled();
+});
+
+for (const width of [360, 1024, 1440]) {
+  test(`studio depot at ${width}px keeps privacy and theme across reloads`, async ({ page }) => {
+    const errors: string[] = [];
+    const writes: string[] = [];
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("request", r => {
+      if (r.url().includes("/api/v1/") && r.method() !== "GET") writes.push(r.url());
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.context().addCookies([{
+      name: "dashboard-ui", value: "studio", url: "http://127.0.0.1:18300",
+    }]);
+    await portfolio(page);
+    await page.route("**/api/v1/stocks/**", route => route.fulfill({ json: { points: [] } }));
+    await page.route("**/api/v1/desk/calendar**", route => route.fulfill({ json: { rows: [] } }));
+    await page.goto("/portfolio");
+    const table = page.getByRole("table", { name: "Depotpositionen" });
+    await expect(table).toBeVisible();
+    await expect(table).toContainText("1.234.567.890,00");
+    const valueHeading = table.locator("th.positionValue");
+    if (width === 360) await expect(valueHeading).toBeHidden();
+    else await expect(valueHeading).toBeVisible();
+    const price = table.getByRole("columnheader", { name: "Stückpreis" });
+    await expect(price).toBeVisible();
+    await expect(price.locator("xpath=following-sibling::th[1]")).toHaveText("Stopp");
+    const stop = table.getByRole("button", { name: "TEST Stopp bearbeiten" });
+    await expect(stop.locator("xpath=parent::td/preceding-sibling::td[1]")).toContainText("15,00");
+    if (width === 360) expect(await table.evaluate(el => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(page.locator("#positionen")).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole("button", { name: "TEST Stopp bearbeiten" }).click();
+    await page.locator("#stop").fill("13,75");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#stop")).toHaveCount(0);
+    await page.getByRole("button", { name: "Depotbeträge ausblenden" }).click();
+    await page.getByRole("button", { name: "Dunkles Design" }).click();
+    await page.reload();
+    await expect(table).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-dark", "true");
+    await expect(table).not.toContainText("1.234.567.890,00");
+    await expect(page.locator("#depotverwaltung")).toBeHidden();
+    await page.getByRole("button", { name: /Depotbeträge verborgen/ }).click();
+    await expect(table).toContainText("1.234.567.890,00");
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog", { name: "Suchen" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+}
+
+test("studio depot loads local company logos and falls back without guessing a foreign listing", async ({page}) => {
+  const origin = "http://127.0.0.1:18300";
+  await page.context().addCookies([{ name:"dashboard-ui", value:"studio", url:origin }]);
+  await portfolio(page, ["NVDA","NVD.DE","AAPL","NVDA.UNKNOWN"].map(ticker => ({...position, ticker, name:ticker})));
+  await page.route("**/api/v1/stocks/**", route => route.fulfill({ json:{points:[]} }));
+  await page.route("**/api/v1/desk/calendar**", route => route.fulfill({ json:{rows:[]} }));
+  await page.goto("/portfolio");
+  const table = page.getByRole("table", {name:"Depotpositionen"});
+  const nvidia = table.locator('[data-logo="NVDA"] img');
+  await expect(nvidia).toHaveCount(2);
+  await nvidia.first().scrollIntoViewIfNeeded();
+  await nvidia.first().evaluate(async (img: HTMLImageElement) => img.decode());
+  expect(await nvidia.first().evaluate((img: HTMLImageElement) => new URL(img.src).origin)).toBe(origin);
+  expect(await nvidia.first().evaluate((img: HTMLImageElement) => new URL(img.src).pathname)).toMatch(/^\/company-logos\/[a-f0-9]+\.webp$/);
+  expect(await table.locator('[data-logo="AAPL"] img').evaluate(img =>
+    img.getBoundingClientRect().x - img.parentElement!.getBoundingClientRect().x
+      === -img.parentElement!.getBoundingClientRect().width
+  )).toBe(true);
+  await expect(table.getByRole("row").filter({hasText:"NVDA.UNKNOWN"}).locator(".logo")).toHaveText("NV");
+  await page.route("**/company-logos/**", route => route.abort());
+  await page.reload();
+  await expect(table.getByRole("row").filter({hasText:"NVD.DE"}).locator(".logo")).toHaveText("NV");
+  await expect(table.locator(".logo img")).toHaveCount(0);
+});
+
+test("mobile studio keeps unit price and stop in view even with a long filter strip", async ({page}) => {
+  const origin = "http://127.0.0.1:18300";
+  await page.context().addCookies([{ name: "dashboard-ui", value: "studio", url: origin }]);
+  await portfolio(page, Array.from({length: 8}, (_, i) => ({
+    ...position, ticker: "CASE" + i, currency: "USD", market_value: 25000 - i,
+    current_price: 1234.56, stop_price: i > 4 ? 1235.12 : i ? 1111.25 : null, status: "watch",
+    quote_status: i === 7 ? "missing" : i === 6 ? "stale" : "current",
+  })));
+  await page.route("**/api/v1/stocks/**", route => route.fulfill({ json: { points: [] } }));
+  await page.route("**/api/v1/desk/calendar**", route => route.fulfill({ json: { rows: [] } }));
+  await page.goto("/portfolio");
+  const table = page.getByRole("table", { name: "Depotpositionen" });
+  await expect(page.getByRole("textbox", { name: "Position suchen" }).first()).toBeVisible();
+  const row = table.getByRole("row").filter({hasText: "CASE1"});
+  for (const width of [320, 360, 393, 430]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(row).toContainText("1.234,56");
+    await expect(row).toContainText("1.111,25");
+    await expect(row.getByText("Abst. 9,99 %")).toBeVisible();
+    await expect(row.getByText("Tag -1,00 %")).toBeVisible();
+    if (width <= 360) await expect(table.locator("th.positionValue")).toBeHidden();
+    await expect(table.getByRole("row").filter({hasText: "CASE7"})).not.toContainText("1.234,56");
+    expect(await table.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    expect(await table.evaluate(el => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({width: 700, height: 900});
+  await expect(table.locator("th.positionValue")).toBeVisible();
+  await expect(row.getByText("Anteil 75,0 %")).toBeVisible();
+  await page.getByRole("button", {name: /Stopp erreicht/}).first().click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody")).toContainText("CASE5");
+  await expect(table.getByText("Unter Stopp")).toBeVisible();
 });

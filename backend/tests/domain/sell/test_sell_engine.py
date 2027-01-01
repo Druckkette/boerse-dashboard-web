@@ -37,6 +37,11 @@ FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "sell"
 
 @pytest.fixture(autouse=True)
 def reset_sell_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    # These domain cases intentionally exercise the resettable in-memory store.
+    from sqlalchemy.exc import SQLAlchemyError
+    def isolated_store():
+        raise SQLAlchemyError("Isolated domain test")
+    monkeypatch.setattr(sell_service.sell_state_repository, "SessionLocal", isolated_store)
     clear_sell_engine_state()
     monkeypatch.setattr(sell_service.portfolio_repository, "get_cash_balance", lambda: 0.0)
     from app.services.market_calendar import ExpectedMarketSession

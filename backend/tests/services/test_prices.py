@@ -14,11 +14,11 @@ def no_report_database(monkeypatch):
     monkeypatch.setattr(prices_service.refresh_work, "wake_price_dependents", lambda tickers: {"beta": 0, "assessment": 0})
 
 
-def test_price_batch_wakes_only_report_work_with_written_bars(monkeypatch) -> None:
+def test_price_batch_wakes_only_report_work_with_changed_revision(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(prices_service, "_refresh_price_cache_chunk", lambda symbols, **kwargs: [
-        {"ticker": "AAA", "records_written": 2},
-        {"ticker": "BBB", "records_written": 0},
+        {"ticker": "AAA", "records_written": 2, "price_revision_changed": True},
+        {"ticker": "BBB", "records_written": 2, "price_revision_changed": False},
     ])
     monkeypatch.setattr(prices_service.refresh_work, "wake_price_dependents", lambda tickers: calls.append(tickers) or {"beta": 1, "assessment": 0})
 
@@ -42,7 +42,7 @@ def test_missing_price_history_does_not_generate_synthetic_market_data(monkeypat
 
 
 def test_full_batch_passes_overlap_to_writer(monkeypatch) -> None:
-    monkeypatch.setattr(prices_service, "upsert_price_bars", lambda ticker, bars, **kwargs: len(list(bars)))
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda ticker, bars, **kwargs: (len(bars), bool(bars)))
     monkeypatch.setattr(
         prices_service,
         "fetch_daily_price_bars_batch",
@@ -62,12 +62,34 @@ def test_full_batch_passes_overlap_to_writer(monkeypatch) -> None:
     assert result[0]["overlap_days"] == 5
 
 
+def test_new_split_refuses_to_write_incremental_prices_without_complete_repair(monkeypatch) -> None:
+    from dataclasses import replace
+    from app.services import chart_price_repair
+
+    day = date(2026, 9, 11)
+    split = replace(_bar(day), stock_split=0.0125)
+    monkeypatch.setattr(prices_service, "list_instrument_metadata", lambda tickers: {})
+    monkeypatch.setattr(prices_service, "get_latest_price_bar_date", lambda ticker: day)
+    monkeypatch.setattr(prices_service, "fetch_daily_price_bars", lambda *args, **kwargs: [split])
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda *args, **kwargs: pytest.fail("partial split write"))
+    calls = []
+
+    def incomplete(*args, **kwargs):
+        calls.append(kwargs)
+        return {"records_written": 0, "reason_code": "insufficient_fresh_history", "message": "incomplete"}
+
+    monkeypatch.setattr(chart_price_repair, "repair_chart_history", incomplete)
+    result = prices_service.refresh_price_cache_for_ticker("GOSS", incremental=True)
+    assert not result["ok"] and result["fetch_mode"] == "split_repair"
+    assert calls[0]["expected_splits"] == {day.isoformat(): 0.0125}
+
+
 def test_incremental_batch_keeps_cached_symbols_incremental_when_missing_symbol_is_present(monkeypatch) -> None:
     latest_dates = {"AAA": date(2026, 6, 17), "BBB": None}
     fetch_calls: list[dict] = []
 
-    monkeypatch.setattr(prices_service, "get_latest_price_bar_date", lambda ticker: latest_dates[ticker])
-    monkeypatch.setattr(prices_service, "upsert_price_bars", lambda ticker, bars, **kwargs: len(list(bars)))
+    monkeypatch.setattr(prices_service, "get_latest_price_bar_dates", lambda tickers: {t: latest_dates[t] for t in tickers})
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda ticker, bars, **kwargs: (len(bars), bool(bars)))
 
     def fake_fetch_batch(symbols: list[str], *, period: str, start: date | None = None, timeout: int = 15):
         fetch_calls.append({"symbols": symbols, "period": period, "start": start, "timeout": timeout})
@@ -104,8 +126,8 @@ def test_incremental_batch_groups_symbols_with_same_start_date(monkeypatch) -> N
     latest_dates = {"AAA": date(2026, 6, 17), "MSFT": date(2026, 6, 17)}
     fetch_calls: list[dict] = []
 
-    monkeypatch.setattr(prices_service, "get_latest_price_bar_date", lambda ticker: latest_dates[ticker])
-    monkeypatch.setattr(prices_service, "upsert_price_bars", lambda ticker, bars, **kwargs: len(list(bars)))
+    monkeypatch.setattr(prices_service, "get_latest_price_bar_dates", lambda tickers: {t: latest_dates[t] for t in tickers})
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda ticker, bars, **kwargs: (len(bars), bool(bars)))
 
     def fake_fetch_batch(symbols: list[str], *, period: str, start: date | None = None, timeout: int = 15):
         fetch_calls.append({"symbols": symbols, "period": period, "start": start})
@@ -131,8 +153,8 @@ def test_incremental_batch_allows_repair_overlap_override(monkeypatch) -> None:
     latest_dates = {"AAA": date(2026, 6, 17)}
     fetch_calls: list[dict] = []
 
-    monkeypatch.setattr(prices_service, "get_latest_price_bar_date", lambda ticker: latest_dates[ticker])
-    monkeypatch.setattr(prices_service, "upsert_price_bars", lambda ticker, bars, **kwargs: len(list(bars)))
+    monkeypatch.setattr(prices_service, "get_latest_price_bar_dates", lambda tickers: {t: latest_dates[t] for t in tickers})
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda ticker, bars, **kwargs: (len(bars), bool(bars)))
 
     def fake_fetch_batch(symbols: list[str], *, period: str, start: date | None = None, timeout: int = 15):
         fetch_calls.append({"symbols": symbols, "period": period, "start": start})
@@ -153,8 +175,8 @@ def test_incremental_batch_allows_repair_overlap_override(monkeypatch) -> None:
 
 
 def test_empty_price_response_fails_when_cached_bar_is_stale(monkeypatch) -> None:
-    monkeypatch.setattr(prices_service, "get_latest_price_bar_date", lambda ticker: date(2026, 6, 12))
-    monkeypatch.setattr(prices_service, "upsert_price_bars", lambda ticker, bars, **kwargs: 0)
+    monkeypatch.setattr(prices_service, "get_latest_price_bar_dates", lambda tickers: {t: date(2026, 6, 12) for t in tickers})
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda ticker, bars, **kwargs: (0, False))
     monkeypatch.setattr(
         prices_service,
         "fetch_daily_price_bars_batch",
@@ -177,8 +199,8 @@ def test_empty_price_response_fails_when_cached_bar_is_stale(monkeypatch) -> Non
 
 
 def test_empty_price_response_accepts_recent_cached_bar(monkeypatch) -> None:
-    monkeypatch.setattr(prices_service, "get_latest_price_bar_date", lambda ticker: date(2026, 7, 30))
-    monkeypatch.setattr(prices_service, "upsert_price_bars", lambda ticker, bars, **kwargs: 0)
+    monkeypatch.setattr(prices_service, "get_latest_price_bar_dates", lambda tickers: {t: date(2026, 7, 30) for t in tickers})
+    monkeypatch.setattr(prices_service, "write_price_bars", lambda ticker, bars, **kwargs: (0, False))
     monkeypatch.setattr(
         prices_service,
         "fetch_daily_price_bars_batch",
@@ -197,6 +219,7 @@ def test_empty_price_response_accepts_recent_cached_bar(monkeypatch) -> None:
     )
 
     assert result[0]["ok"] is True
+    assert result[0]["cache_only"] is True
 
 
 def _bar(bar_date: date) -> FetchedPriceBar:
@@ -209,3 +232,40 @@ def _bar(bar_date: date) -> FetchedPriceBar:
         adj_close=100.5,
         volume=1_000_000,
     )
+
+
+def test_rate_limit_does_not_retry_every_symbol(monkeypatch) -> None:
+    def rate_limited(*args, **kwargs):
+        raise prices_service.YFRateLimitError()
+
+    monkeypatch.setattr(prices_service, "fetch_daily_price_bars_batch", rate_limited)
+    monkeypatch.setattr(prices_service, "refresh_price_cache_for_ticker", pytest.fail)
+
+    results = prices_service.refresh_price_cache_for_symbols(
+        [prices_service.PriceRefreshSymbol("AAA"), prices_service.PriceRefreshSymbol("BBB")],
+        range_key="1m",
+        incremental=False,
+    )
+
+    assert len(results) == 2
+    assert all(item["provider_rate_limited"] and not item["ok"] for item in results)
+
+
+def test_price_history_does_not_show_cached_candle_below_its_low(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(**vars(_bar(date(2026, 11, 4))), source="yfinance"),
+        SimpleNamespace(**{**vars(_bar(date(2026, 11, 5))), "close": 98.0}, source="yfinance"),
+    ]
+    monkeypatch.setattr(prices_service, "list_price_bars", lambda *args, **kwargs: rows)
+    monkeypatch.setattr(prices_service, "get_price_cache_metadata", lambda *args: None)
+    monkeypatch.setattr(
+        prices_service, "expected_us_market_session",
+        lambda: ExpectedMarketSession(date=date(2026, 11, 5), phase="closed"),
+    )
+
+    history = prices_service.get_price_history("AAPL")
+
+    assert [point.date for point in history.points] == ["2026-11-04"]
+    assert history.data_status == "stale"

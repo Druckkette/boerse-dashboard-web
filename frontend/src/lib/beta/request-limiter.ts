@@ -16,7 +16,9 @@ export function createRequestLimiter(maximum: number, maxWaiting = 32) {
 }
 let betaBrowser = false;
 const betaRequests = createRequestLimiter(1);
+const memberRequests = createRequestLimiter(5,128);
 export function configureBetaApiRequests(beta: boolean) { betaBrowser = beta; }
 export function withApiSlot<T>(operation: () => Promise<T>) {
+  if(typeof document!=="undefined"&&document.documentElement.dataset.member)return memberRequests(operation);
   return betaBrowser ? betaRequests(operation) : operation();
 }

@@ -23,6 +23,7 @@ class WorkRequest:
 def enqueue(requests: list[WorkRequest]) -> int:
     with SessionLocal() as db:
         unique = {f"{r.data_group}:{r.ticker}": r for r in requests}
+        changed = 0
         items = list(unique.items())
         for offset in range(0, len(items), 500):
             statement = insert(RefreshWorkItem).values([dict(
@@ -31,9 +32,9 @@ def enqueue(requests: list[WorkRequest]) -> int:
                 payload_json=r.payload or {}, result_json={}, error="",
             ) for key, r in items[offset:offset + 500]])
             new = statement.excluded
-            db.execute(statement.on_conflict_do_update(index_elements=["key"], set_={
+            updated = db.execute(statement.on_conflict_do_update(index_elements=["key"], set_={
                 "revision": case((new.revision == "baseline", RefreshWorkItem.revision), else_=new.revision),
-                "payload_json": new.payload_json,
+                "payload_json": case((new.revision == "baseline", RefreshWorkItem.payload_json), else_=new.payload_json),
                 "due_at": new.due_at, "priority": new.priority, "attempts": 0,
                 "result_json": case((new.revision == "baseline", RefreshWorkItem.result_json), else_=new.result_json),
                 "status": case((RefreshWorkItem.status == "running", "running"),
@@ -41,9 +42,10 @@ def enqueue(requests: list[WorkRequest]) -> int:
             }, where=((new.revision != "baseline") & (new.revision > RefreshWorkItem.revision)) | (
                 (new.revision == "baseline") & (new.data_group == "statements")
                 & (RefreshWorkItem.status == "current") & (new.due_at < RefreshWorkItem.due_at)
-            )))
+            )).returning(RefreshWorkItem.key))
+            changed += len(updated.all())
         db.commit()
-    return len(requests)
+    return changed
 
 
 def wake_price_dependents(tickers: list[str]) -> dict[str, int]:
@@ -72,7 +74,7 @@ def wake_price_dependents(tickers: list[str]) -> dict[str, int]:
             FROM candidates c
             JOIN LATERAL (
                 SELECT count(DISTINCT p.date) AS days,
-                       max(p.date) AS newest,
+                       max(p.date) AS newest, max(p.fetched_at) AS latest_fetch,
                        count(DISTINCT p.date) FILTER (WHERE spy.date IS NOT NULL) AS common_days,
                        max(p.date) FILTER (WHERE spy.date IS NOT NULL) AS newest_common
                 FROM price_bars p
@@ -82,10 +84,12 @@ def wake_price_dependents(tickers: list[str]) -> dict[str, int]:
                  AND spy.adj_close > 0
                 WHERE p.instrument_id = c.instrument_id
                   AND p.date >= current_date - 400
-                  AND p.adj_close > 0
+                  AND ((c.data_group = 'assessment' AND p.close > 0)
+                    OR (c.data_group = 'beta' AND p.adj_close > 0))
             ) bars ON true
             WHERE (c.data_group = 'assessment'
-                   AND bars.days >= 50 AND bars.newest > c.checked_at::date)
+                   AND bars.days >= 50
+                   AND (bars.newest > c.checked_at::date OR bars.latest_fetch > c.checked_at))
                OR (c.data_group = 'beta'
                    AND bars.common_days >= 91
                    AND bars.newest_common >= current_date - 14
@@ -107,7 +111,8 @@ def wake_price_dependents(tickers: list[str]) -> dict[str, int]:
     return counts
 
 
-def claim(*, allow_sec: bool = False, now: datetime | None = None) -> dict | None:
+def claim(*, allow_sec: bool = False, now: datetime | None = None,
+          data_group: str | None = None) -> dict | None:
     now = now or datetime.now(UTC)
     with SessionLocal() as db:
         query = select(RefreshWorkItem).where(
@@ -116,9 +121,25 @@ def claim(*, allow_sec: bool = False, now: datetime | None = None) -> dict | Non
         )
         if not allow_sec:
             query = query.where(RefreshWorkItem.data_group != "sec13f")
+        if data_group:
+            query = query.where(RefreshWorkItem.data_group == data_group)
         # Ageing helps overdue work, but cannot outrank newly due portfolio/earnings work.
         age_hours = func.extract("epoch", now - RefreshWorkItem.due_at) / 3600
         score = RefreshWorkItem.priority - func.least(age_hours, 20)
+        # Reserve one minute in five for overdue beta work, behind urgent items.
+        if not data_group and now.minute % 5 == 0:
+            score = case(
+                (RefreshWorkItem.priority <= 40, score),
+                ((RefreshWorkItem.data_group == "beta") & (age_hours >= 1), 41),
+                else_=func.greatest(score, 42),
+            )
+        # Give batched revaluations a slot even while thousands of weekly betas are due.
+        if not data_group and now.minute % 5 == 2:
+            score = case(
+                (RefreshWorkItem.priority <= 40, score),
+                ((RefreshWorkItem.data_group == "assessment") & (age_hours >= 0.05), 41),
+                else_=func.greatest(score, 42),
+            )
         row = db.scalar(query.order_by(score, RefreshWorkItem.due_at, RefreshWorkItem.key)
                         .with_for_update(skip_locked=True).limit(1))
         if row is None:
@@ -198,8 +219,21 @@ def finish(item: dict, *, result: dict, status: str, delay: timedelta, error: st
             row.error = error[:500]
             row.checked_at = now
         row.lease_token = row.lease_until = None
+        actual = row.due_at
         db.commit()
+        item["next_due_at"] = actual
         return True
+
+
+def wake_filing_scan():
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        row = db.get(RefreshWorkItem, "filings:*", with_for_update=True)
+        if row and row.status != "running":
+            row.due_at = min(row.due_at, now)
+            db.commit()
+    if not row:
+        enqueue([WorkRequest("*", "filings", "baseline", now, 5)])
 
 
 def summary() -> dict:

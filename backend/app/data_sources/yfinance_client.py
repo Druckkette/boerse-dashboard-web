@@ -3,11 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from math import isfinite, isnan, prod
+import logging
+import os
 from typing import Any
 
 import pandas as pd
 from app.data_sources.provider_usage import record_provider_event
 
+
+logger = logging.getLogger(__name__)
 
 LIVE_QUOTE_MAX_AGE = timedelta(minutes=30)
 
@@ -100,6 +104,7 @@ def fetch_daily_price_bars(
     *,
     period: str = "1y",
     start: date | None = None,
+    end: date | None = None,
     timeout: int = 15,
 ) -> list[FetchedPriceBar]:
     """Fetch daily OHLC bars from yfinance for worker-side cache refreshes."""
@@ -110,6 +115,8 @@ def fetch_daily_price_bars(
         return []
 
     download_kwargs = _download_kwargs(period=period, start=start, timeout=timeout)
+    if end is not None:
+        download_kwargs["end"] = end.isoformat()
     frame = yf.download(clean_symbol, **download_kwargs)
     if frame.empty:
         return []
@@ -162,7 +169,9 @@ def fetch_daily_price_bars_batch(
     symbols: list[str],
     *,
     period: str = "1y",
+    rejected: dict[str, str] | None = None,
     start: date | None = None,
+    end: date | None = None,
     timeout: int = 15,
 ) -> dict[str, list[FetchedPriceBar]]:
     """Fetch daily OHLC bars for several symbols with one yfinance request."""
@@ -171,27 +180,110 @@ def fetch_daily_price_bars_batch(
     clean_symbols = list(dict.fromkeys(symbol.strip().upper() for symbol in symbols if symbol and symbol.strip()))
     if not clean_symbols:
         return {}
-    if len(clean_symbols) == 1:
+    if len(clean_symbols) == 1 and rejected is None:
         return {
             clean_symbols[0]: fetch_daily_price_bars(
                 clean_symbols[0],
                 period=period,
                 start=start,
+                **({"end": end} if end is not None else {}),
                 timeout=timeout,
             )
         }
 
+    if rejected is not None:
+        rejected.update(dict.fromkeys(clean_symbols, "no_daily_response"))
     download_kwargs = _download_kwargs(period=period, start=start, timeout=timeout)
+    if end is not None:
+        download_kwargs["end"] = end.isoformat()
     download_kwargs["group_by"] = "column"
+    download_kwargs["threads"] = 2 if os.environ.get("YAHOO_DAILY_BATCH_THREADS") == "2" else False
+    record_provider_event("yahoo_batches")
     frame = yf.download(clean_symbols, **download_kwargs)
-    if frame.empty:
-        return {symbol: [] for symbol in clean_symbols}
+    if frame is not None and not frame.empty:
+        record_provider_event("yahoo_nonempty")
+    result: dict[str, list[FetchedPriceBar]] = {symbol: [] for symbol in clean_symbols}
+    if frame is None or frame.empty:
+        return result
+    if len(clean_symbols) > 1 and not isinstance(frame.columns, pd.MultiIndex):
+        logger.warning("Ignoring Yahoo batch without symbol labels (%d requested)", len(clean_symbols))
+        return result
 
-    result: dict[str, list[FetchedPriceBar]] = {}
     for symbol in clean_symbols:
         normalized = _normalize_download_frame(frame, symbol)
-        result[symbol] = _bars_from_frame(normalized)
+        if rejected is not None and "Close" in normalized:
+            rejected[symbol] = ("invalid_daily_ohlc" if normalized["Close"].notna().any()
+                                else "no_daily_close")
+        try:
+            result[symbol] = _bars_from_frame(normalized)
+            if rejected is not None and result[symbol]:
+                rejected[symbol] = "incomplete_daily_or_no_volume"
+        except (ValueError, TypeError) as exc:
+            logger.warning("Ignoring invalid Yahoo daily bars for %s: %s", symbol, exc)
     return result
+
+
+def fetch_regular_session_bars_batch(
+    symbols: list[str], *, opened_at: datetime, closes_at: datetime, timeout: int = 15,
+    interval_minutes: int = 30, bounded: bool = False,
+) -> dict[str, FetchedPriceBar]:
+    """Build session bars from Yahoo's regular-session intervals."""
+    import yfinance as yf
+
+    if not symbols:
+        return {}
+    window = {"start": opened_at, "end": closes_at} if bounded else {"period": "1d"}
+    frame = yf.download(
+        symbols, **window, interval=f"{interval_minutes}m", prepost=False, auto_adjust=False,
+        progress=False, threads=False, timeout=timeout, group_by="column",
+    )
+    if frame is None or frame.empty:
+        return {}
+    if len(symbols) > 1 and not isinstance(frame.columns, pd.MultiIndex):
+        return {}
+    bars = {}
+    for symbol in symbols:
+        bar = _regular_session_bar(
+            _normalize_download_frame(frame, symbol), opened_at, datetime.now(UTC),
+            interval_minutes=interval_minutes, closes_at=closes_at,
+        )
+        if bar is not None and (not bounded or bar.volume > 0):
+            bars[symbol] = bar
+    return bars
+
+
+def _regular_session_bar(
+    frame: pd.DataFrame, opened_at: datetime, now: datetime, *,
+    interval_minutes: int, closes_at: datetime,
+) -> FetchedPriceBar | None:
+    fields = ["Open", "High", "Low", "Close", "Volume"]
+    if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None or not set(fields) <= set(frame.columns):
+        return None
+    rows = frame.loc[
+        (frame.index >= opened_at) & (frame.index < closes_at) & (frame.index <= now), fields
+    ].dropna(how="all").sort_index()
+    if rows.empty or rows.isna().any().any():
+        return None
+    start, end = rows.index[0], rows.index[-1]
+    interval = timedelta(minutes=interval_minutes)
+    if start != opened_at or (now < closes_at and now - end > interval + timedelta(minutes=15)):
+        return None
+    expected = (
+        pd.date_range(start, pd.Timestamp(closes_at).tz_convert(start.tz), freq=interval, inclusive="left")
+        if now >= closes_at else pd.date_range(start, end, freq=interval)
+    )
+    if not rows.index.equals(expected):
+        return None
+    if not all(isfinite(value) and value >= 0 for row in rows.itertuples(index=False, name=None) for value in row):
+        return None
+    if ((rows["Low"] <= 0) | (rows["Low"] > rows[["Open", "Close"]].min(axis=1))
+        | (rows["High"] < rows[["Open", "Close"]].max(axis=1))).any():
+        return None
+    return FetchedPriceBar(
+        date=opened_at.date(), open=float(rows["Open"].iloc[0]), high=float(rows["High"].max()),
+        low=float(rows["Low"].min()), close=float(rows["Close"].iloc[-1]), adj_close=None,
+        volume=float(rows["Volume"].sum()),
+    )
 
 
 def fetch_after_hours_quotes(symbols: list[str]) -> dict[str, FetchedAfterHoursQuote]:
@@ -380,20 +472,34 @@ def _bars_from_frame(normalized: pd.DataFrame) -> list[FetchedPriceBar]:
         close = _float_or_none(row.get("Close"))
         if close is None:
             continue
-        bars.append(
-            FetchedPriceBar(
-                date=bar_date,
-                open=_float_or_none(row.get("Open")),
-                high=_float_or_none(row.get("High")),
-                low=_float_or_none(row.get("Low")),
-                close=close,
-                adj_close=_float_or_none(row.get("Adj Close")),
-                volume=_float_or_none(row.get("Volume")),
-                stock_split=_float_or_none(row.get("Stock Splits")),
-                split_adjustment_factor=prod(ratio for day, ratio in split_events if day > bar_date) if "Stock Splits" in normalized.columns else None,
-            )
+        bar = FetchedPriceBar(
+            date=bar_date,
+            open=_float_or_none(row.get("Open")),
+            high=_float_or_none(row.get("High")),
+            low=_float_or_none(row.get("Low")),
+            close=close,
+            adj_close=_float_or_none(row.get("Adj Close")),
+            volume=_float_or_none(row.get("Volume")),
+            stock_split=_float_or_none(row.get("Stock Splits")),
+            split_adjustment_factor=prod(ratio for day, ratio in split_events if day > bar_date) if "Stock Splits" in normalized.columns else None,
         )
+        if valid_daily_price_bounds(bar):
+            bars.append(bar)
+        else:
+            logger.warning("Ignoring inconsistent Yahoo daily candle on %s", bar_date)
     return bars
+
+
+
+def valid_daily_price_bounds(bar: Any) -> bool:
+    values = (bar.open, bar.high, bar.low, bar.close)
+    if bar.close is None or any(value is not None and not isfinite(value) for value in values):
+        return False
+    body = [value for value in (bar.open, bar.close) if value is not None]
+    return (
+        (bar.low is None or bar.low <= min(body))
+        and (bar.high is None or bar.high >= max(body))
+    )
 
 
 def probe_daily_price_symbol(symbol: str, *, period: str = "1mo") -> dict:

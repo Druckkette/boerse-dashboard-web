@@ -1,11 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { MarketJournalView, marketDayOptions, marketIndexes, type MarketJournalTicker } from "./market-journal-view";
 import { useMarketRefetchInterval } from "./query-timing";
 import styles from "./market-journal.module.css";
+
+const compactMarketQuery = "(max-width: 680px)";
+
+function subscribeCompactMarket(callback: () => void) {
+  const media = window.matchMedia(compactMarketQuery);
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
+}
 
 export function MarketAmpelPanel({ indexes = marketIndexes, onTickerChange, ticker = "^GSPC" }: {
   indexes?: readonly (typeof marketIndexes)[number][];
@@ -13,10 +21,17 @@ export function MarketAmpelPanel({ indexes = marketIndexes, onTickerChange, tick
   ticker?: MarketJournalTicker;
 }) {
   const refetchInterval = useMarketRefetchInterval();
-  const [days, setDays] = useState<(typeof marketDayOptions)[number]>(90);
+  const compact = useSyncExternalStore(
+    subscribeCompactMarket,
+    () => window.matchMedia(compactMarketQuery).matches,
+    () => false
+  );
+  const [selectedDays, setDays] = useState<(typeof marketDayOptions)[number] | null>(null);
+  const days = selectedDays ?? (compact ? 30 : 90);
+  const historyDays = Math.max(days, 90);
   const query = useQuery({
-    queryKey: ["market-ampel", ticker, days],
-    queryFn: () => api.marketAmpel(ticker, days),
+    queryKey: ["market-ampel", ticker, historyDays],
+    queryFn: () => api.marketAmpel(ticker, historyDays),
     staleTime: 60_000,
     refetchInterval
   });

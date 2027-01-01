@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText } from "@/components/ui/explanation";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -84,11 +86,7 @@ export function Alerts() {
         <>
           <Panel title="Alarmzentrale">
             <p className="text-sm text-[#526174]">
-              Regeln werden automatisch alle fünf Minuten anhand gespeicherter
-              Daten geprüft. Kursalarme verwenden abgeschlossene Tageskurse. Die
-              bestehenden ATR- und Intraday-Stoppmeldungen laufen unabhängig
-              weiter.
-            </p>
+              <GlossaryText text={" Regeln werden automatisch alle fünf Minuten anhand gespeicherter Daten geprüft. Kursalarme verwenden abgeschlossene Tageskurse. Die bestehenden ATR- und Intraday-Stoppmeldungen laufen unabhängig weiter. "} /></p>
             <button
               type="button"
               className="app-button"
@@ -343,14 +341,10 @@ export function Alerts() {
                     setInput({ ...input, push: e.target.checked })
                   }
                 />
-                Zusätzlich per Pushover senden, wenn in den Einstellungen
-                aktiviert
+                Über aktivierte Push-Dienste senden (Web-Push oder Pushover)
               </label>
               <p className="text-sm text-[#526174]">
-                Gleiche Anfangs- und Endzeit deaktiviert die Ruhezeit. Fehlende
-                oder veraltete Daten lösen keinen Kurs- oder RS-Alarm aus; der
-                Prüfstatus zeigt die Einschränkung.
-              </p>
+                <GlossaryText text={" Gleiche Anfangs- und Endzeit deaktiviert die Ruhezeit. Fehlende oder veraltete Daten lösen keinen Kurs- oder RS-Alarm aus; der Prüfstatus zeigt die Einschränkung. "} /></p>
               <button
                 className="app-button app-button-primary"
                 disabled={pending}

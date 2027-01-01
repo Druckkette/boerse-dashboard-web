@@ -180,8 +180,8 @@ def index_score(points: Sequence[TrendAmpelPoint]):
             0.5,
             lambda x, i: x.dist_count_25 >= 4,
             75,
-            "Mindestens 4 aktive Distributionstage in 25 Sitzungen; V2-Gewicht 0,5.",
-            f"{p.dist_count_25} / 25T" if p else "",
+            "Mindestens 4 Distributionstage innerhalb von 25 Sitzungen; nach Startschuss nur im aktuellen Aufwärtszyklus, davor rollierend. V2-Gewicht 0,5.",
+            (f"{p.dist_count_25} im Aufwärtszyklus" if p.active_dist_count is not None else f"{p.dist_count_25} rollierend / 25T") if p else "",
             True,
         ),
     ]

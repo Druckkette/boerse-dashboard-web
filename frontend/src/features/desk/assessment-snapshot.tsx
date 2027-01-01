@@ -1,3 +1,5 @@
+
+import { GlossaryLabel } from "@/components/ui/explanation";
 export function AssessmentSnapshot({
   value,
 }: {
@@ -81,7 +83,7 @@ export function AssessmentSnapshot({
           <ul className="mt-2 space-y-2">
             {checks.map((check, index) => (
               <li key={index}>
-                <strong>{check.label}</strong> ·{" "}
+                <strong><GlossaryLabel text={check.label} explanation={check.detail} /></strong> ·{" "}
                 {check.passed ? "erfüllt" : "nicht erfüllt"}
                 {check.detail && (
                   <p className="text-[#526174]">{check.detail}</p>

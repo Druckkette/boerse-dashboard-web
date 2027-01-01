@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import FundamentalSnapshot, Instrument
@@ -128,7 +129,7 @@ def get_latest_fundamentals_for_tickers(tickers: list[str]) -> dict[str, Fundame
             rows = db.scalars(
                 select(FundamentalSnapshot)
                 .where(FundamentalSnapshot.ticker.in_(clean_tickers))
-                .distinct(FundamentalSnapshot.ticker)
+                .ext(distinct_on(FundamentalSnapshot.ticker))
                 .order_by(
                     FundamentalSnapshot.ticker.asc(),
                     FundamentalSnapshot.as_of.desc(),
@@ -173,22 +174,20 @@ def latest_fundamental_refresh_states(tickers: list[str]) -> dict[str, Fundament
 
     try:
         with SessionLocal() as db:
-            rows = db.scalars(
-                select(FundamentalSnapshot)
-                .where(FundamentalSnapshot.ticker.in_(clean_tickers))
-                .order_by(
-                    FundamentalSnapshot.ticker.asc(),
-                    FundamentalSnapshot.as_of.desc(),
-                    FundamentalSnapshot.updated_at.desc(),
-                )
-            ).all()
-            latest_by_ticker: dict[str, FundamentalSnapshot] = {}
-            for row in rows:
-                ticker = str(row.ticker or "").upper()
-                if ticker and ticker not in latest_by_ticker:
-                    latest_by_ticker[ticker] = row
+            snapshot = FundamentalSnapshot
+            query = (
+                select(snapshot.ticker, snapshot.as_of, snapshot.metadata_json)
+                .where(snapshot.ticker.in_(clean_tickers))
+                .ext(distinct_on(snapshot.ticker))
+                .order_by(snapshot.ticker, snapshot.as_of.desc(), snapshot.updated_at.desc())
+                .execution_options(yield_per=125)
+            )
+            states = {
+                row.ticker: _refresh_state_from_snapshot(row.ticker, row)
+                for row in db.execute(query)
+            }
             return {
-                ticker: _refresh_state_from_snapshot(ticker, latest_by_ticker.get(ticker))
+                ticker: states[ticker] if ticker in states else _refresh_state_from_snapshot(ticker, None)
                 for ticker in clean_tickers
             }
     except SQLAlchemyError as exc:

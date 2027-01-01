@@ -3,7 +3,7 @@
 import { ChartTools, exportChart, useChartPreferences } from "./chart-tools";
 import { useProductUi } from "./ui-mode-provider";
 import { Eye, EyeOff, Maximize2, Minimize2, Minus, Plus, RotateCcw } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { StatusChip } from "@/components/ui/status-chip";
 import { lastChartDataIndex, previousChartClose } from "./chart-data";
@@ -71,6 +71,9 @@ type LineChartCardProps = {
   isLoading?: boolean;
   error?: unknown;
   hideTextHeader?: boolean;
+  hideChartTools?: boolean;
+  mobileControls?: boolean;
+  initialVisiblePoints?: number;
   showPreviousCloseChange?: boolean;
 };
 
@@ -88,6 +91,10 @@ type VisibleRange = {
   end: number;
   total: number;
 };
+
+type TouchGesture =
+  | { kind: "pan"; clientX: number; range: VisibleRange }
+  | { kind: "pinch"; distance: number; anchor: number; windowSize: number };
 
 type DragState = {
   pointerId: number;
@@ -137,13 +144,18 @@ export function LineChartCard({
   isLoading,
   error,
   hideTextHeader = false,
+  hideChartTools = false,
+  mobileControls: touchControls,
+  initialVisiblePoints,
   showPreviousCloseChange = false
 }: LineChartCardProps) {
-  const upColor = candleColors?.up || UP_COLOR;
-  const downColor = candleColors?.down || DOWN_COLOR;
-  const overlayClip = useId().replaceAll(":", "");
   const product = useProductUi();
-  const preferences=useChartPreferences(storageKey||title);
+  const upColor = candleColors?.up || (product ? "var(--green)" : UP_COLOR);
+  const downColor = candleColors?.down || (product ? "var(--red)" : DOWN_COLOR);
+  const overlayClip = useId().replaceAll(":", "");
+  const mobileControls = touchControls ?? product;
+  const touchMode = product || mobileControls;
+  const preferences=useChartPreferences(hideChartTools ? null : storageKey || title);
   const levels=[...suppliedLevels,...preferences.value.levels];
   const [interact, setInteract] = useState(false);
   const chartRef = useRef<HTMLDivElement>(null);
@@ -151,7 +163,8 @@ export function LineChartCard({
   const fullscreenDialogRef = useRef<HTMLDialogElement>(null);
   const inlineScrollRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
-  const [visibleRange, setVisibleRange] = useState<VisibleRange>(() => fullVisibleRange(points.length));
+  const touchGesture = useRef<TouchGesture | null>(null);
+  const [visibleRange, setVisibleRange] = useState<VisibleRange | null>(null);
   const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
   const [hover, setHover] = useState<HoverState | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -160,14 +173,18 @@ export function LineChartCard({
   const canvasWidth = chartSize.width > 0 && chartSize.height > 0
     ? Math.max(360, (chartSize.width / chartSize.height) * HEIGHT)
     : DEFAULT_WIDTH;
-  const priceAxisWidth = levels.length > 0 ? (chartSize.width < 640 ? 136 : 154) : 96;
+  const compactAxis = mobileControls && chartSize.width > 0 && chartSize.width < 520;
+  const priceAxisWidth = compactAxis ? 68 : levels.length > 0 ? (chartSize.width < 640 ? 136 : 154) : 96;
   const plotRight = canvasWidth - priceAxisWidth;
 
   const normalizedRange = useMemo(
-    () => visibleRange.total === points.length
+    () => visibleRange?.total === points.length
       ? clampVisibleRange(visibleRange, points.length)
-      : fullVisibleRange(points.length),
-    [points.length, visibleRange]
+      : clampVisibleRange({
+          start: Math.max(0, points.length - (initialVisiblePoints ?? points.length)),
+          end: points.length - 1
+        }, points.length),
+    [initialVisiblePoints, points.length, visibleRange]
   );
   const visiblePoints = useMemo(
     () => points.slice(normalizedRange.start, normalizedRange.end + 1),
@@ -339,40 +356,104 @@ export function LineChartCard({
 
   function resetZoom() {
     setHover(null);
-    setVisibleRange(fullVisibleRange(points.length));
+    setVisibleRange(null);
   }
 
   function toggleLine(key: string) {
     setHiddenSeries((current) => ({ ...current, [key]: !current[key] }));
   }
 
-  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (product && event.pointerType === "touch" && !interact) return;
-    if (points.length <= MIN_VISIBLE_POINTS) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { pointerId: event.pointerId, clientX: event.clientX, range: normalizedRange };
+  function plotRatio(clientX: number, rect: DOMRect) {
+    const plotLeft = rect.left + (PLOT_LEFT / canvasWidth) * rect.width;
+    const plotWidth = ((plotRight - PLOT_LEFT) / canvasWidth) * rect.width;
+    return Math.max(0, Math.min(1, (clientX - plotLeft) / Math.max(1, plotWidth)));
   }
 
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (product && event.pointerType === "touch" && !interact) return;
-    const rect = chartRef.current?.getBoundingClientRect();
-    if (!rect?.width || !rect.height) return;
-    const index = indexAtClientX(event.clientX, rect, visiblePoints.length, canvasWidth, plotRight);
-    const svgY = ((event.clientY - rect.top) / rect.height) * HEIGHT;
+  function readAt(clientX: number, clientY: number, rect: DOMRect) {
+    const index = indexAtClientX(clientX, rect, visiblePoints.length, canvasWidth, plotRight);
+    const svgY = ((clientY - rect.top) / rect.height) * HEIGHT;
     const y = Math.max(PAD_TOP, Math.min(priceBottom, svgY));
     setHover({
       index,
       price: valueForY(y, priceScale.min, priceScale.max, PAD_TOP, priceBottom, logarithmic),
       y
     });
+  }
 
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+  function panFrom(clientX: number, startX: number, range: VisibleRange, rect: DOMRect) {
     const plotWidth = ((plotRight - PLOT_LEFT) / canvasWidth) * rect.width;
-    const windowSize = drag.range.end - drag.range.start + 1;
-    const pointsPerPixel = windowSize / Math.max(1, plotWidth);
-    const offset = Math.round((drag.clientX - event.clientX) * pointsPerPixel);
-    setVisibleRange(clampVisibleRange({ start: drag.range.start + offset, end: drag.range.end + offset }, points.length));
+    const windowSize = range.end - range.start + 1;
+    const offset = Math.round((startX - clientX) * windowSize / Math.max(1, plotWidth));
+    setVisibleRange(positionChartWindow(range.start + offset, windowSize, points.length));
+  }
+
+  const handleChartTouch = useEffectEvent((event: TouchEvent) => {
+    if (!interact) return;
+    if (event.cancelable) event.preventDefault();
+    const chart = chartRef.current;
+    if (!chart) return;
+    const [first, second] = Array.from(event.touches).filter(touch => touch.target === chart);
+    const rect = chart.getBoundingClientRect();
+    if (!first || !rect?.width || !rect.height || event.type === "touchcancel") {
+      touchGesture.current = null;
+      return;
+    }
+
+    const gesture = touchGesture.current;
+    if (second) {
+      const distance = Math.max(1, Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY));
+      const ratio = plotRatio((first.clientX + second.clientX) / 2, rect);
+      if (event.type !== "touchmove" || gesture?.kind !== "pinch") {
+        touchGesture.current = {
+          kind: "pinch",
+          distance,
+          anchor: normalizedRange.start + ratio * (currentWindow - 1),
+          windowSize: currentWindow
+        };
+        setHover(null);
+        return;
+      }
+      const size = Math.max(minWindow, Math.min(points.length, Math.round(gesture.windowSize * gesture.distance / distance)));
+      const start = Math.round(gesture.anchor - ratio * (size - 1));
+      setVisibleRange(positionChartWindow(start, size, points.length));
+      return;
+    }
+
+    readAt(first.clientX, first.clientY, rect);
+    if (event.type === "touchmove" && gesture?.kind === "pan") {
+      panFrom(first.clientX, gesture.clientX, gesture.range, rect);
+    } else {
+      touchGesture.current = { kind: "pan", clientX: first.clientX, range: normalizedRange };
+    }
+  });
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !mobileControls || !interact) return;
+    const types = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
+    // The chart surface owns the touch across redraws of the SVG.
+    const handleTouch = (event: TouchEvent) => handleChartTouch(event);
+    for (const type of types) chart.addEventListener(type, handleTouch, { passive: false });
+    return () => {
+      for (const type of types) chart.removeEventListener(type, handleTouch);
+      touchGesture.current = null;
+    };
+  }, [interact, isFullscreen, mobileControls]);
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch" && (mobileControls || (touchMode && !interact))) return;
+    if (points.length <= MIN_VISIBLE_POINTS) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { pointerId: event.pointerId, clientX: event.clientX, range: normalizedRange };
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch" && (mobileControls || (touchMode && !interact))) return;
+    const rect = chartRef.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    readAt(event.clientX, event.clientY, rect);
+    const drag = dragRef.current;
+    if (drag?.pointerId === event.pointerId) panFrom(event.clientX, drag.clientX, drag.range, rect);
   }
 
   function handlePointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
@@ -381,6 +462,11 @@ export function LineChartCard({
 
   function toggleFullscreen() {
     if (!isFullscreen) setInlineHeight(cardRef.current?.getBoundingClientRect().height ?? 0);
+    if (mobileControls) {
+      touchGesture.current = null;
+      dragRef.current = null;
+      setInteract(!isFullscreen);
+    }
     setIsFullscreen((current) => !current);
   }
 
@@ -393,6 +479,7 @@ export function LineChartCard({
   const card = (
     <section
       ref={cardRef}
+      data-chart-fullscreen={isFullscreen ? "true" : undefined}
       className={[className, isFullscreen
         ? "flex h-full min-h-0 w-full flex-col overflow-y-auto bg-[var(--background)] p-3"
         : "rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--panel)] p-3 shadow-[var(--shadow-card)] sm:p-4"].join(" ")}
@@ -414,13 +501,14 @@ export function LineChartCard({
           </div>
         )}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {product && <button type="button" className="rounded-lg border px-3 text-xs font-medium" aria-pressed={interact} onClick={() => { setInteract(value => !value); setHover(null); dragRef.current = null; }}>{interact ? "Scrollen erlauben" : "Werte ablesen & verschieben"}</button>}
+          {touchMode && <button type="button" className="rounded-lg border px-3 text-xs font-medium pointer-coarse:min-h-11" aria-pressed={interact} onClick={() => { setInteract(value => !value); setHover(null); dragRef.current = null; touchGesture.current = null; }}>{interact ? "Scrollen erlauben" : "Werte ablesen & verschieben"}</button>}
           <div className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--panel-soft)] shadow-sm">
             <ChartToolButton disabled={!canZoomIn} label="In den Chart hineinzoomen" onClick={() => zoomBy(0.72)}><Plus size={13} /></ChartToolButton>
             <ChartToolButton disabled={!canZoomOut} label="Aus dem Chart herauszoomen" onClick={() => zoomBy(1.38)}><Minus size={13} /></ChartToolButton>
             <ChartToolButton disabled={!isZoomed} label="Chart zurücksetzen" onClick={resetZoom}><RotateCcw size={13} /></ChartToolButton>
-            <ChartToolButton label={isFullscreen ? "Vollbild schließen" : "Chart im Vollbild öffnen"} onClick={toggleFullscreen}>
+            <ChartToolButton wide={mobileControls} label={isFullscreen ? "Vollbild schließen" : "Chart im Vollbild öffnen"} onClick={toggleFullscreen}>
               {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              {mobileControls && <span aria-hidden="true">{isFullscreen ? "Schließen" : "Vollbild"}</span>}
             </ChartToolButton>
           </div>
           {!hideTextHeader && statusLabel && <StatusChip tone={statusTone}>{statusLabel}</StatusChip>}
@@ -430,14 +518,17 @@ export function LineChartCard({
       <div
         ref={chartRef}
         className={[
-          `relative ${product && !interact ? "touch-pan-y" : "touch-none"} select-none overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)]`,
+          `relative ${touchMode && !interact ? "touch-pan-y" : "touch-none"} select-none overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)]`,
           isFullscreen ? "min-h-40 flex-1" : "h-[430px] sm:h-[470px]",
-          isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair"
+          isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair",
+          mobileControls && interact ? "[&>*]:pointer-events-none" : ""
         ].join(" ")}
         data-chart-surface="true"
+        onLostPointerCapture={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onPointerDown={handlePointerDown}
         onPointerLeave={(event) => {
+          if (mobileControls && event.pointerType === "touch") return;
           setHover(null);
           handlePointerEnd(event);
         }}
@@ -454,7 +545,7 @@ export function LineChartCard({
 
         {!isLoading && !hasError && !empty && (
           <svg className="size-full" preserveAspectRatio="none" role="img" viewBox={`0 0 ${canvasWidth} ${HEIGHT}`}>
-            <title>{product ? `${title}: Chart. Zum Ablesen und Verschieben den Interaktionsmodus aktivieren.` : `${title}: interaktiver Chart. Mausrad zoomt, Ziehen verschiebt, Doppelklick setzt zurück.`}</title>
+            <title>{touchMode ? `${title}: Chart. Zum Ablesen und Verschieben den Interaktionsmodus aktivieren.` : `${title}: interaktiver Chart. Mausrad zoomt, Ziehen verschiebt, Doppelklick setzt zurück.`}</title>
             <rect fill="var(--panel)" height={HEIGHT} width={canvasWidth} />
             <defs><clipPath id={overlayClip}><rect x={PLOT_LEFT} y={PAD_TOP} width={plotRight-PLOT_LEFT} height={priceBottom-PAD_TOP} /></clipPath></defs>
 
@@ -536,9 +627,12 @@ export function LineChartCard({
             {levelLayouts.map(({ level, lineY, labelY }) => (
               <g key={level.key}>
                 <line opacity="0.78" stroke={level.color} strokeDasharray="6 5" strokeWidth="1" vectorEffect="non-scaling-stroke" x1={PLOT_LEFT} x2={plotRight} y1={lineY} y2={lineY} />
+                <title>{level.label} {formatPrice(level.value)}</title>
+                {!compactAxis && <>
                 {Math.abs(lineY - labelY) > 1 && <line stroke={level.color} strokeWidth="0.8" x1={plotRight} x2={plotRight + 5} y1={lineY} y2={labelY} />}
                 <rect fill="var(--panel)" height="18" rx="3" stroke={level.color} strokeWidth="0.8" vectorEffect="non-scaling-stroke" width={canvasWidth - plotRight - 8} x={plotRight + 4} y={labelY - 9} />
                 <text fill={level.color} fontSize="10.5" fontWeight="700" x={plotRight + 9} y={labelY + 3.5}>{compactLevelLabel(level.label)} {formatPrice(level.value)}</text>
+                </>}
               </g>
             ))}
 
@@ -610,7 +704,7 @@ export function LineChartCard({
                   <title>{`${marker.label} · ${formatLongDate(marker.date)}`}</title>
                   <line opacity="0.32" stroke={marker.color} strokeDasharray="3 5" strokeWidth="1" vectorEffect="non-scaling-stroke" x1={x} x2={x} y1={PAD_TOP} y2={markerY - 7} />
                   <rect fill="var(--panel)" height="14" rx="3" stroke={marker.color} strokeWidth="0.9" width={eventCodeWidth(code)} x={x - eventCodeWidth(code) / 2} y={markerY - 7} />
-                  <text fill={marker.color} fontSize="9" fontWeight="800" textAnchor="middle" x={x} y={markerY + 3}>{code}</text>
+                  <text fill={product ? "var(--text)" : marker.color} fontSize="9" fontWeight="800" textAnchor="middle" x={x} y={markerY + 3}>{code}</text>
                 </g>
               );
             })}
@@ -650,13 +744,13 @@ export function LineChartCard({
           })}
           {eventLegend.map((entry) => (
             <span className="inline-flex h-6 items-center gap-1.5 px-1.5 text-[var(--muted)]" key={`${entry.code}-${entry.label}`}>
-              <span className="rounded border px-1 text-[9px] font-bold" style={{ borderColor: entry.color, color: entry.color }}>{entry.code}</span>
+              <span className="rounded border px-1 text-[9px] font-bold" style={{ borderColor: entry.color, color: product ? "var(--text)" : entry.color }}>{entry.code}</span>
               {entry.label}
             </span>
           ))}
         </div>
       )}
-      <ChartTools value={preferences.value} onChange={preferences.update} canLog={canLog} onExport={format=>exportChart(cardRef.current,title,caption,format)}/>
+      {!hideChartTools && <ChartTools value={preferences.value} onChange={preferences.update} canLog={canLog} onExport={format=>exportChart(cardRef.current,title,caption,format)}/>}
     </section>
   );
 
@@ -666,7 +760,12 @@ export function LineChartCard({
       <dialog
         ref={fullscreenDialogRef}
         aria-label={`${title} · Vollbild`}
-        onClose={(event) => { if (!event.currentTarget.open) setIsFullscreen(false); }}
+        onClose={(event) => {
+          if (!event.currentTarget.open) {
+            setIsFullscreen(false);
+            if (mobileControls) setInteract(false);
+          }
+        }}
         className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-[var(--background)] p-0 backdrop:bg-black/40"
       >
         {isFullscreen && card}
@@ -675,9 +774,9 @@ export function LineChartCard({
   );
 }
 
-function ChartToolButton({ children, disabled, label, onClick }: { children: ReactNode; disabled?: boolean; label: string; onClick: () => void }) {
+function ChartToolButton({ children, disabled, label, onClick, wide = false }: { children: ReactNode; disabled?: boolean; label: string; onClick: () => void; wide?: boolean }) {
   return (
-    <button aria-label={label} className="inline-flex size-7 items-center justify-center border-r border-[var(--border)] text-[var(--muted)] transition last:border-r-0 hover:bg-[var(--panel)] hover:text-[var(--teal)] disabled:cursor-not-allowed disabled:opacity-35 pointer-coarse:size-11" disabled={disabled} title={label} type="button" onClick={onClick}>
+    <button aria-label={label} className={`inline-flex items-center justify-center border-r border-[var(--border)] text-[var(--muted)] transition last:border-r-0 hover:bg-[var(--panel)] hover:text-[var(--teal)] disabled:cursor-not-allowed disabled:opacity-35 ${wide ? "h-7 gap-1.5 px-2 text-xs pointer-coarse:h-11" : "size-7 pointer-coarse:size-11"}`} disabled={disabled} title={label} type="button" onClick={onClick}>
       {children}
     </button>
   );
@@ -785,8 +884,10 @@ function clampVisibleRange(range: Pick<VisibleRange, "start" | "end">, total: nu
   return { start, end, total };
 }
 
-function fullVisibleRange(total: number): VisibleRange {
-  return { start: 0, end: Math.max(0, total - 1), total };
+function positionChartWindow(start: number, size: number, total: number): VisibleRange {
+  if (total <= 0) return { start: 0, end: 0, total };
+  const boundedStart = Math.max(0, Math.min(total - size, start));
+  return { start: boundedStart, end: boundedStart + size - 1, total };
 }
 
 export function yForValue(value: number, yMin: number, yMax: number, top: number, bottom: number, logarithmic=false) {

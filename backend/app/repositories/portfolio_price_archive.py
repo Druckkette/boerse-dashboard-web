@@ -39,7 +39,7 @@ def save_evidence(items: list[dict]) -> int:
     with SessionLocal() as db:
         for offset in range(0, len(items), 500):
             statement = insert(PortfolioPriceArchive).values(items[offset:offset + 500]).on_conflict_do_nothing(
-                constraint="uq_portfolio_price_archive").returning(PortfolioPriceArchive.id)
+                index_elements=["instrument_key", "kind", "sha256", "observed_at"]).returning(PortfolioPriceArchive.id)
             count += len(db.scalars(statement).all())
         db.commit()
     return count
@@ -47,6 +47,14 @@ def save_evidence(items: list[dict]) -> int:
 
 def archive_cached_inputs(tickers: set[str]) -> int:
     """Preserve every cached date, not just today's quote or the current year."""
+    # The ledger can include many years of sold positions. Bound both the ORM
+    # result set and the compressed payloads. Each batch is independently
+    # idempotent and can be safely replayed after an interrupted capture.
+    symbols = sorted({str(t).strip().upper() for t in tickers if t and str(t).strip()})
+    return sum(_archive_batch(set(symbols[i:i + 8])) for i in range(0, len(symbols), 8))
+
+
+def _archive_batch(tickers: set[str]) -> int:
     metadata = prices.list_instrument_metadata(tickers)
     bars = prices.list_price_bars_for_tickers(tickers)
     items = []

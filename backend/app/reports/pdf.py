@@ -63,6 +63,11 @@ LABELS = {
     "allocation_method": "Zuordnungsmethode", "cutoff": "Historische Datengrenze", "method": "Bewertungsmethode",
     "evaluation": "Bewertung", "questionnaire": "Fragebogen", "portfolio_snapshot": "Position bei Erfassung",
     "market_snapshot": "Marktumfeld bei Erfassung", "created_at": "Erfasst am", "updated_at": "Zuletzt geändert",
+    "market_status": "Früher Marktstatus", "trend_quality": "Zusätzliche Trendqualität",
+    "ruleset_version": "Ampel-Regelversion", "powertrend_ruleset_version": "Powertrend-Regelversion",
+    "active_dist_count": "Distribution im Aufwärtszyklus", "rolling_dist_count_25": "Distribution rollierend (25 Sitzungen)",
+    "distribution_cycle_start_date": "Beginn des Distributionszyklus", "rule_origin": "Regelherkunft",
+    "confirmed_since": "Aktuelle Trendqualität seit", "established_since": "Im Zyklus erstmals streng bestätigt",
     "checks": "Kriterien", "warnings": "Warnungen", "detail": "Erläuterung", "label": "Kriterium",
     "passed": "Kriterium erfüllt", "active": "Aktiv", "available": "Bewertbar", "score": "Score",
     "weight": "Gewichtung", "weight_pct": "Gewichtung (%)", "severity": "Schweregrad",
@@ -339,11 +344,16 @@ def add_images(story, images):
             continue
         title = {"daily_chart": "Tageschart", "weekly_chart": "Wochenchart"}.get(key, label(key))
         try:
-            if not data.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")) or len(data) > 16_000_000:
+            if len(data) > 16_000_000:
+                raise ValueError("Chart too large")
+            header, encoded = data.split(",", 1)
+            formats = {"data:image/png;base64": "PNG", "data:image/jpeg;base64": "JPEG",
+                       "data:image/webp;base64": "WEBP"}
+            if header not in formats:
                 raise ValueError("Unsupported chart")
-            raw = BytesIO(base64.b64decode(data.split(",", 1)[1], validate=True))
+            raw = BytesIO(base64.b64decode(encoded, validate=True))
             from PIL import Image as PILImage
-            with PILImage.open(raw) as source:
+            with PILImage.open(raw, formats=[formats[header]]) as source:
                 if source.width * source.height > 25_000_000:
                     raise ValueError("Chart too large")
                 source.load()
@@ -583,13 +593,30 @@ def add_market(story, data, title="Marktumfeld"):
     if not data:
         story.append(paragraph("Kein Marktumfeld gespeichert."))
         return
-    trend = data.get("trend_ampel") or {}
-    phase = trend.get("phase_label") or data.get("ampel_phase") or "Nicht gespeichert"
+    original = data
+    archived_ampel = original.get("ampel") or {}
+    overview = original.get("overview") or {}
+    stored = archived_ampel.get("metrics_json") or {}
+    trend = original.get("trend") or original.get("trend_ampel") or stored.get("trend_ampel") or archived_ampel
+    data = overview or data
+    phase = trend.get("phase_label") or data.get("phase_label") or data.get("ampel_phase") or "Nicht gespeichert"
     story.append(paragraph(f"Marktampel: {phase} · Datenstand {data.get('as_of') or trend.get('as_of') or 'nicht gespeichert'}"))
     for text in (trend.get("phase_reason"), data.get("action")):
         if text:
             story.append(paragraph(text))
-    powertrend = trend.get("powertrend_state")
+    if original.get("calculation_notice"):
+        story.append(paragraph(original["calculation_notice"], SMALL))
+    version = trend.get("ruleset_version") or ""
+    if version.startswith("trend_ampel_v"):
+        story.append(paragraph(f"Regelversion {version}. Eigenes regelbasiertes Indexmodell; keine vollständige Nachbildung der redaktionellen IBD-Markteinschätzung.", SMALL))
+    quality = trend.get("trend_quality") or {}
+    if quality:
+        story.append(paragraph(f"Trendqualität: {quality.get('label') or 'Nicht erfasst'} · {quality.get('passed_count', 0)}/{quality.get('total_count', 0)} Kriterien. Zusätzliche Bestätigung, getrennt vom frühen Marktstatus.", SMALL))
+    if "active_dist_count" in trend and trend.get("logic") == "ibd":
+        active = trend.get("active_dist_count")
+        active_text = str(active) if active is not None else "noch kein Startschuss"
+        story.append(paragraph(f"Distribution im Aufwärtszyklus: {active_text}; rollierend über 25 Sitzungen: {value(trend.get('rolling_dist_count_25'))}.", SMALL))
+    powertrend = trend.get("powertrend_state") or (trend.get("powertrend") or {}).get("state")
     if powertrend:
         story.append(paragraph("Powertrend: " + {"on": "aktiv", "off": "nicht aktiv", "under_pressure": "unter Druck"}.get(powertrend, "nicht eingeordnet") + ". Dieser Zustand wird unabhängig von der Marktampel bewertet.", SMALL))
     kpis = data.get("kpis") or []

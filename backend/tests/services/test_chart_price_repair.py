@@ -76,6 +76,22 @@ def test_persisting_jump_is_reported_without_adjusting_prices(setup):
     assert setup.writes[0][0][1][25].close == 200
 
 
+def test_smaller_confirmed_real_jump_is_recorded_to_avoid_repair_loop(setup):
+    setup.bars[25:] = [replace(b, open=150, high=151, low=149, close=150) for b in setup.bars[25:]]
+    result = setup.run()
+    assert result["records_written"] == 50
+    assert result["extreme_jump_dates"] == [setup.bars[25].date.isoformat()]
+    assert setup.writes[0][1]["verified_jump_dates"] == result["extreme_jump_dates"]
+
+
+def test_unadjusted_two_for_one_split_cannot_be_verified_as_real_loss(setup):
+    setup.bars[25:] = [replace(b, open=50, high=51, low=49, close=50) for b in setup.bars[25:]]
+    setup.bars[25] = replace(setup.bars[25], stock_split=2)
+    result = setup.run()
+    assert result["reason_code"] == "split_unconfirmed"
+    assert not setup.writes
+
+
 def test_provider_error_rate_limit_and_worker_interrupt_are_distinct(setup, monkeypatch):
     for exc, code in [
         (RuntimeError("private-token=never-return"), "provider_error"),
@@ -133,6 +149,15 @@ def test_basis_change_must_also_cover_quotes_older_than_chart_window(setup, monk
     assert all(b.close == 25 for b in setup.writes[-1][0][1])
 
 
+def test_new_history_must_confirm_the_reported_split(setup, monkeypatch):
+    day = setup.bars[-1].date
+    monkeypatch.setattr(service, "fetch_daily_price_bars", lambda *a, **kw: setup.bars)
+    result = service.repair_chart_history("TEST", start_date=setup.bars[0].date, end_date=day,
+                                          expected_splits={day.isoformat(): 0.0125})
+    assert result["reason_code"] == "split_unconfirmed"
+    assert not setup.writes
+
+
 def test_existing_quote_after_analysis_cutoff_must_share_the_new_basis(setup, monkeypatch):
     old = list(setup.bars)
     calls = []
@@ -148,7 +173,8 @@ def test_existing_quote_after_analysis_cutoff_must_share_the_new_basis(setup, mo
     assert calls[0]["end"] > old[-1].date
 
 
-def test_exact_sixty_percent_movement_is_consistent_with_segment_validation(setup):
+def test_sixty_percent_movement_is_persisted_as_verified_real_price_move(setup):
     setup.bars[25:] = [replace(b, open=160, high=161, low=159, close=160) for b in setup.bars[25:]]
     result = setup.run()
-    assert result["ok"] and not result["extreme_jump_dates"]
+    assert result["records_written"] == 50
+    assert result["extreme_jump_dates"] == [setup.bars[25].date.isoformat()]

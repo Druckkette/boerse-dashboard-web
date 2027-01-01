@@ -13,6 +13,14 @@ def test_celery_beat_uses_german_market_update_timezone() -> None:
     assert celery_app.conf.timezone == "Europe/Berlin"
 
 
+def test_external_rs_has_a_morning_import_independent_of_price_jobs() -> None:
+    job = get_beat_schedule()["external-rs-after-publication"]
+    schedule = job["schedule"]
+    assert (schedule._orig_hour, schedule._orig_minute, schedule._orig_day_of_week) == (7, 30, "2-6")
+    assert job["task"] == "refresh_relative_strength"
+    assert job["args"][1]["external_only"] is True
+
+
 def test_notification_flush_runs_independently_of_price_fetch_hours():
     entry = get_beat_schedule()["position-notification-delivery"]
     assert entry["task"] == "flush_position_notifications"
@@ -92,14 +100,17 @@ def test_smart_market_refresh_runs_afternoon_and_evening() -> None:
     assert evening_repair["schedule"]._orig_day_of_week == "2-6"
 
 
-def test_sec13f_monthly_schedule_remains_as_backup() -> None:
+def test_sec13f_daily_archive_and_recurring_dispatch() -> None:
     schedule = get_beat_schedule()
 
-    monthly = schedule["refresh-sec13f-monthly"]
-
-    assert monthly["task"] == "refresh_sec13f"
-    assert monthly["args"][1]["source"] == "scheduler"
-    assert monthly["options"]["expires"] == 24 * 60 * 60
+    backup = schedule["refresh-sec13f-archives-daily"]
+    assert backup["task"] == "refresh_sec13f"
+    assert backup["args"] == (None, {"archive_only": True, "source": "scheduler"})
+    assert backup["schedule"].hour == {3} and backup["schedule"].minute == {30}
+    assert backup["options"] == {"expires": 3600, "queue": "reports"}
+    dispatch = schedule["sec13f-work-dispatch"]
+    assert dispatch["task"] == "refresh_sec13f_due"
+    assert dispatch["schedule"] == 300 and dispatch["options"]["expires"] == 240
 
 
 @pytest.mark.parametrize("day", [2, 3])  # Friday's recheck must run on Saturday too.
@@ -136,3 +147,21 @@ def test_position_atr_monitor_runs_every_minute_on_dedicated_queue() -> None:
     assert after_hours["schedule"]._orig_hour == "0-1"
     assert after_hours["schedule"]._orig_day_of_week == "2-6"
     assert after_hours["options"]["queue"] == "monitor"
+
+
+def test_disabled_data_jobs_stop_before_work_and_leave_personal_schedules_alone(monkeypatch):
+    from app.repositories import settings
+    from app.workers.data_jobs import paused_data_job
+    celery_app.loader.import_default_modules()
+    independent = {"position_atr_monitor", "flush_position_notifications", "check_workspace_alerts",
+                   "archive_portfolio_prices", "reconcile_jobs"}
+    monkeypatch.setattr(settings, "read_settings", lambda: {"data_jobs_enabled": False})
+    for entry in get_beat_schedule().values():
+        task = celery_app.tasks[entry["task"]]
+        if task.name in independent:
+            continue
+        result = task.run(*entry.get("args", ()))
+        assert result["skipped"] and result["reason"] == "data_jobs_disabled", task.name
+    assert paused_data_job("manual-id", {"source": "dashboard"}) is None
+    monkeypatch.setattr(settings, "read_settings", lambda: {"data_jobs_enabled": True})
+    assert paused_data_job(None, {"source": "scheduler"}) is None

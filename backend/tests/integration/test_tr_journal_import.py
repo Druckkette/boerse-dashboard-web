@@ -22,6 +22,15 @@ def setup_import(monkeypatch):
     engine = create_engine(url)
     sessions = sessionmaker(bind=engine, autoflush=False)
     monkeypatch.setattr(tr_import, "SessionLocal", sessions)
+    from datetime import date
+    from types import SimpleNamespace
+    from app.services import money
+    def prices(symbol, *, start_date):
+        assert symbol == "EURUSD=X"
+        return [SimpleNamespace(date=day, close=rate) for day,rate in
+                [(date(2024,12,31),1.08)] + [(date(2025,1,i),1.10 + i/1000) for i in range(2,32)
+                 if date(2025,1,i).weekday() < 5] if day >= start_date]
+    monkeypatch.setattr(money.prices, "list_price_bars", prices)
     token = uuid4().hex[:10]
     ticker, isin = "T" + token.upper(), "TEST" + token.upper()
     def run(executions, *, mapped=True):
@@ -163,7 +172,7 @@ def test_legacy_converted_position_updates_average_without_changing_stop_currenc
     with sessions() as db:
         position = db.scalar(select(Position).where(Position.ticker == ticker))
         assert position.shares == 4
-        assert position.buy_price == pytest.approx(165)
+        assert position.buy_price == pytest.approx((2 * 100 * 1.08 + 2 * 200 * 1.102) / 4)
         assert position.currency == "USD" and position.stop_price == 90
 
 
@@ -305,3 +314,33 @@ def test_discovered_mapping_is_saved_atomically_and_reused_on_next_import(setup_
     repeated = service.import_trade_republic_transaction_export(TradeRepublicTransactionImportRequest(content=content, dry_run=True))
     assert repeated.ok and repeated.mappings[0].source == "saved"
     assert lookups == []
+
+
+def test_fx_before_trade_and_rollback_on_missing_rate(setup_import, monkeypatch):
+    from app.services import money
+    from datetime import date
+    sessions, ticker, run = setup_import
+    assert money.conversion("EUR", "USD", on=date(2025,1,6)).as_of == date(2025,1,3)
+    monkeypatch.setattr(money.prices, "list_price_bars", lambda *a, **k: [])
+    with pytest.raises(ValueError, match="Historischer EUR/USD-Kurs"):
+        run([(2, "BUY", 1, 100, -1, "fx_missing")])
+    with sessions() as db:
+        assert db.scalar(select(Transaction).where(Transaction.ticker == ticker)) is None
+
+
+@pytest.mark.parametrize("delta,expected", [(14, 10), (-1, 160)])
+def test_rescale_absolute_stop_once_after_split(setup_import, delta, expected):
+    sessions, ticker, run = setup_import
+    run([(2, "BUY", 2, 100, 0, "pre")])
+    with sessions() as db:
+        position = db.scalar(select(Position).where(Position.ticker == ticker))
+        position.stop_price = 80
+        before = position.buy_price
+        db.commit()
+    for _ in range(2):
+        run([(3, "SPLIT", delta, 0, 0, "split")])
+        with sessions() as db:
+            position = db.scalar(select(Position).where(Position.ticker == ticker))
+            assert position.shares == 2 + delta
+            assert position.buy_price * position.shares == pytest.approx(2 * before)
+            assert position.stop_price == pytest.approx(expected)

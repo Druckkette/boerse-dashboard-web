@@ -1,0 +1,72 @@
+{
+  "observed_at": "2026-11-14T08:51:17.714361+00:00",
+  "confirmed_as_of": "2026-11-13",
+  "source": "Production index cache, including later provider revisions",
+  "indexes": {
+    "^GSPC": {
+      "history": "sp500",
+      "base_bars_sha256": "11ba8ac12e2c17949fbd09f951293ccefe8ee4a44ff8ea563427374daf778795",
+      "revised_prefix_sha256": "11ba8ac12e2c17949fbd09f951293ccefe8ee4a44ff8ea563427374daf778795",
+      "revisions": [],
+      "bar": {
+        "date": "2026-11-13",
+        "open": 7616.85009765625,
+        "high": 7621.77978515625,
+        "low": 7499.39990234375,
+        "close": 7561.669921875,
+        "volume": 4372990000.0,
+        "ohlc_complete": true
+      }
+    },
+    "^IXIC": {
+      "history": "nasdaq",
+      "base_bars_sha256": "3df597bff8db2cde4e65f6b4de1142d668ec3fc88f888dfa1d5c28b3fb74d2ed",
+      "revised_prefix_sha256": "493b91b530721916dc099c7a548a345a0d1153bac00493e2e13300f8cba6d5fd",
+      "revisions": [
+        {
+          "date": "2026-11-12",
+          "open": 25092.109375,
+          "high": 25597.220703125,
+          "low": 25068.279296875,
+          "close": 25366.08984375,
+          "volume": 10336740000.0,
+          "ohlc_complete": true
+        }
+      ],
+      "bar": {
+        "date": "2026-11-13",
+        "open": 25408.001953125,
+        "high": 25423.08984375,
+        "low": 24872.408203125,
+        "close": 25136.2734375,
+        "volume": 7740442000.0,
+        "ohlc_complete": true
+      }
+    },
+    "^RUT": {
+      "history": "russell2000",
+      "base_bars_sha256": "a4260b173b2df13297e2146d6df9436318655e5baa755237fc7fc964eac1e4ae",
+      "revised_prefix_sha256": "d0561c3463626d616bdc2f369bca553017696e0f963523b9bf259d1c70979793",
+      "revisions": [
+        {
+          "date": "2026-11-12",
+          "open": 2827.199951171875,
+          "high": 2832.7900390625,
+          "low": 2796.830078125,
+          "close": 2799.06005859375,
+          "volume": 4693040000.0,
+          "ohlc_complete": true
+        }
+      ],
+      "bar": {
+        "date": "2026-11-13",
+        "open": 2805.902099609375,
+        "high": 2805.902099609375,
+        "low": 2763.716552734375,
+        "close": 2790.489501953125,
+        "volume": 0.0,
+        "ohlc_complete": true
+      }
+    }
+  }
+}

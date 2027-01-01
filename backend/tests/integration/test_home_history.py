@@ -24,7 +24,7 @@ def database(monkeypatch):
     assert make_url(url).database == "audit_tests"
     engine = create_engine(url)
     sessions = sessionmaker(bind=engine)
-    for module in (daily, earnings, sell_state):
+    for module in (daily, daily.stock_assessments, earnings, sell_state):
         monkeypatch.setattr(module, "SessionLocal", sessions)
     prefix = "HOME_" + uuid4().hex[:8].upper()
     yield sessions, prefix
@@ -55,7 +55,7 @@ def test_weak_tracked_history_survives_quality_filter_and_reads_negative_changes
     monkeypatch.setattr(daily, "expected_us_market_session", lambda: SimpleNamespace(date=clock["day"]))
     monkeypatch.setattr(daily, "completed_us_market_session", lambda: SimpleNamespace(date=clock["day"]))
     monkeypatch.setattr(daily, "price_is_current", lambda *a: True)
-    monkeypatch.setattr(daily, "daily_bar_is_final", lambda *a: True)
+    monkeypatch.setattr(daily, "daily_bar_is_final", lambda *a, **kwargs: True)
     monkeypatch.setattr(daily, "get_workspace_state", lambda: SimpleNamespace(watchlist=[ticker]))
     monkeypatch.setattr(daily.portfolio, "list_open_positions", lambda: [])
     monkeypatch.setattr(daily.stock_assessments, "list_all_snapshots", lambda *a: [])
@@ -114,3 +114,30 @@ def test_sell_snapshot_returns_each_positions_own_generation_time(database):
     assert times[prefix + "OLD"] == first
     assert times[prefix + "NEW"] == second
     assert generated_at >= second
+
+
+def test_threshold_crossing_uses_verified_prior_close_for_untracked_stock(database, monkeypatch):
+    sessions, prefix = database
+    ticker = prefix + "_RISING"
+    day = date(2026, 9, 21)
+    clock = {"day": day}
+    monkeypatch.setattr(daily, "expected_us_market_session", lambda: SimpleNamespace(date=clock["day"]))
+    monkeypatch.setattr(daily, "price_is_current", lambda *a: True)
+    monkeypatch.setattr(daily, "get_workspace_state", lambda: SimpleNamespace(watchlist=[]))
+    monkeypatch.setattr(daily.portfolio, "list_open_positions", lambda: [])
+    with sessions() as db:
+        instrument = Instrument(ticker=ticker)
+        db.add(instrument)
+        db.flush()
+        for offset in range(2):
+            db.add(PriceBar(instrument_id=instrument.id, date=day + timedelta(days=offset),
+                            close=100, source="test", fetched_at=datetime(2026, 9, 23, tzinfo=UTC)))
+        db.commit()
+    daily.refresh_top_daily([assessment(ticker, day, 69, 90)])
+    clock["day"] += timedelta(days=1)
+    daily.refresh_top_daily([assessment(ticker, clock["day"], 72, 90)])
+    with sessions() as db:
+        row = db.get(DailyStockOpportunity, (clock["day"], ticker))
+        assert row.rank == 1
+        assert row.details_json["overall_score_delta"] == 3
+        assert row.details_json["components"]["overall"] == 74

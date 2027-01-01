@@ -1,8 +1,12 @@
 "use client";
+import { AlpacaSettingsPanel, alpacaKeys } from "@/features/settings/alpaca-settings-panel";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Database, KeyRound, LockKeyhole, RotateCw, Save, ShieldAlert, TestTube2, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, Database, KeyRound, LockKeyhole, RotateCw, Save, ShieldAlert, TestTube2, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useUiDraft } from "@/components/ui/ui-mode-provider";
 import { StatusChip } from "@/components/ui/status-chip";
 import { api } from "@/lib/api/client";
 import type { DatabaseTarget, DatabaseTargetResponse, RuntimeConfigItem, RuntimeConfigTestResponse } from "@/lib/types/api";
@@ -11,16 +15,16 @@ const categoryLabels: Record<RuntimeConfigItem["category"], string> = {
   external_api: "API & Datenquellen",
   notifications: "Benachrichtigungen",
   database: "Datenbank",
-  security: "Security",
-  deployment: "Deployment"
+  security: "Sicherheit",
+  deployment: "Bereitstellung"
 };
 
 const categoryOrder: RuntimeConfigItem["category"][] = ["external_api", "notifications", "database", "security", "deployment"];
 
-export function RuntimeConfigPanel() {
+export function RuntimeConfigPanel({area="all"}: {area?:"all" | "sources" | "operations"}) {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["runtime-config"], queryFn: api.runtimeConfig, staleTime: 30_000 });
-  const databaseTargetQuery = useQuery({ queryKey: ["database-target"], queryFn: api.databaseTarget, staleTime: 15_000 });
+  const databaseTargetQuery = useQuery({ queryKey: ["database-target"], queryFn: api.databaseTarget, enabled: area !== "sources", staleTime: 15_000 });
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [clearKeys, setClearKeys] = useState<string[]>([]);
   const [testResults, setTestResults] = useState<Record<string, RuntimeConfigTestResponse>>({});
@@ -29,6 +33,7 @@ export function RuntimeConfigPanel() {
     onSuccess: (updated) => {
       queryClient.setQueryData(["runtime-config"], updated);
       queryClient.invalidateQueries({ queryKey: ["settings"] });
+      setTestResults({});
       setDraft({});
       setClearKeys([]);
     }
@@ -52,20 +57,27 @@ export function RuntimeConfigPanel() {
   const grouped = useMemo(() => {
     const groups = new Map<RuntimeConfigItem["category"], RuntimeConfigItem[]>();
     for (const item of query.data?.items ?? []) {
+      if (area === "sources" && item.category !== "external_api") continue;
+      if (area === "operations" && item.category === "external_api") continue;
       groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
     }
     return categoryOrder
       .map((category) => ({ category, items: groups.get(category) ?? [] }))
       .filter((group) => group.items.length > 0);
-  }, [query.data?.items]);
+  }, [area, query.data?.items]);
   const pendingCount = Object.keys(cleanDraft(draft)).length + clearKeys.length;
 
+  useUiDraft(pendingCount > 0);
+
   function setValue(key: string, value: string) {
+    mutation.reset();
+    setTestResults(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== key)));
     setDraft((current) => ({ ...current, [key]: value }));
     setClearKeys((current) => current.filter((item) => item !== key));
   }
 
   function toggleClear(key: string) {
+    mutation.reset();
     setDraft((current) => {
       const next = { ...current };
       delete next[key];
@@ -78,17 +90,19 @@ export function RuntimeConfigPanel() {
     <section className="rounded border border-[var(--border)] bg-[var(--panel)] p-5">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-sm text-[var(--green)]">
+          {area === "all" && <div className="mb-2 flex items-center gap-2 text-sm text-[var(--green)]">
             <KeyRound size={18} />
-            Konfiguration & Secrets
-          </div>
-          <h2 className="text-lg font-semibold">API-Zugänge im Setup pflegen</h2>
+            Konfiguration
+          </div>}
+          <h2 className="text-lg font-semibold">{area === "operations" ? "Datenbank & Betrieb" : area === "sources" ? "Datenquellen & API-Zugänge" : "API-Zugänge im Setup pflegen"}</h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">
-            Runtime-Werte werden in Postgres gespeichert und von Backend/Worker gelesen. Bestehende Werte werden nicht im Klartext angezeigt.
+            {area === "operations"
+              ? "Prüfe das Datenbankziel und verwalte die Konfiguration der gemeinsamen Dienste."
+              : "Speichere die beiden Alpaca-Felder direkt im Formular. Für alle anderen Zugänge gilt der gemeinsame Speicherknopf."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusChip tone={pendingCount ? "warning" : "good"}>{pendingCount ? `${pendingCount} Änderung(en)` : "aktuell"}</StatusChip>
+          <StatusChip tone={pendingCount ? "warning" : "good"}>{pendingCount === 1 ? "1 Änderung" : pendingCount ? `${pendingCount} Änderungen` : "aktuell"}</StatusChip>
           <button
             className="inline-flex items-center gap-2 rounded border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm transition hover:border-emerald-300/60"
             type="button"
@@ -97,7 +111,7 @@ export function RuntimeConfigPanel() {
             <RotateCw size={15} className={query.isFetching ? "animate-spin text-[var(--green)]" : "text-[var(--muted)]"} />
             Status
           </button>
-          <button
+          {area === "all" && <button
             className="inline-flex items-center gap-2 rounded border border-emerald-300/40 bg-[var(--green-soft)] px-3 py-2 text-sm text-[var(--green)] transition hover:border-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={pendingCount === 0 || mutation.isPending}
             type="button"
@@ -105,11 +119,11 @@ export function RuntimeConfigPanel() {
           >
             <Save size={15} />
             {mutation.isPending ? "Speichert" : "Speichern"}
-          </button>
+          </button>}
         </div>
       </div>
 
-      {query.data?.note && (
+      {area !== "sources" && query.data?.note && (
         <div className="mt-4 rounded border border-sky-300/25 bg-[var(--blue-soft)] p-3 text-sm leading-6 text-[var(--blue)]">
           {query.data.note}
         </div>
@@ -124,7 +138,7 @@ export function RuntimeConfigPanel() {
           {mutation.error instanceof Error ? mutation.error.message : "Runtime-Konfiguration konnte nicht gespeichert werden."}
         </div>
       )}
-      <DatabaseTargetControls
+      {area !== "sources" && <DatabaseTargetControls
         data={databaseTargetQuery.data}
         isFetching={databaseTargetQuery.isFetching}
         restartError={
@@ -139,9 +153,9 @@ export function RuntimeConfigPanel() {
         onRefresh={() => databaseTargetQuery.refetch()}
         onRestart={() => restartServicesMutation.mutate()}
         onSwitch={(target) => switchDatabaseMutation.mutate(target)}
-      />
+      />}
 
-      <div className="mt-5 space-y-4">
+      <fieldset disabled={mutation.isPending} className="mt-5 min-w-0 space-y-4">
         {grouped.map((group) => (
           <RuntimeConfigGroup
             category={group.category}
@@ -156,7 +170,20 @@ export function RuntimeConfigPanel() {
             testResults={testResults}
           />
         ))}
-      </div>
+      </fieldset>
+      {area !== "all" && pendingCount > 0 && (
+        <div className="sticky bottom-4 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg">
+          <span role="status">{pendingCount === 1 ? "1 Änderung" : pendingCount + " Änderungen"}</span>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="app-button" disabled={mutation.isPending}
+              onClick={() => {setDraft({}); setClearKeys([]); setTestResults({}); mutation.reset();}}>Verwerfen</button>
+            <button type="button" disabled={mutation.isPending} className="rounded-lg bg-teal-800 px-3 py-2 font-semibold text-white!"
+              onClick={() => mutation.mutate()}>{mutation.isPending ? "Wird gespeichert …" : "Änderungen speichern"}</button>
+          </div>
+          {mutation.isError && <p role="alert" className="w-full text-rose-700">Speichern fehlgeschlagen. Prüfe die Eingaben.</p>}
+        </div>
+      )}
+      {area !== "all" && mutation.isSuccess && !pendingCount && <p role="status" className="mt-3 text-sm text-teal-800">Änderungen gespeichert.</p>}
     </section>
   );
 }
@@ -190,16 +217,16 @@ function RuntimeConfigGroup({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-        <span className="flex items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           {iconForCategory(category)}
           <span className="text-base font-semibold">{categoryLabels[category]}</span>
           <StatusChip tone="neutral">{items.length}</StatusChip>
         </span>
-        <span className="text-xs text-[var(--muted)] group-open:hidden">aufklappen</span>
-        <span className="hidden text-xs text-[var(--muted)] group-open:inline">einklappen</span>
+        <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-[var(--muted)] group-open:rotate-180" />
       </summary>
+      {category === "external_api" && <div className="mt-3"><AlpacaSettingsPanel /></div>}
       <div className="mt-3 grid gap-3 xl:grid-cols-2">
-        {items.map((item) => (
+        {items.filter(item => !alpacaKeys.includes(item.key)).map((item) => (
           <RuntimeConfigField
             clearSelected={clearKeys.includes(item.key)}
             draftValue={draft[item.key] ?? ""}
@@ -340,7 +367,7 @@ function RuntimeConfigField({
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="font-medium">{item.label}</div>
+            <div className="font-medium"><GlossaryLabel text={item.label} /></div>
             <StatusChip tone={item.configured ? "good" : item.editable ? "warning" : "neutral"}>
               {item.configured ? sourceLabel(item.source) : "fehlt"}
             </StatusChip>
@@ -376,6 +403,8 @@ function RuntimeConfigField({
         <div className="mt-3">
           <input
             className="input-dark"
+            aria-label={item.label}
+            autoComplete={item.secret ? "new-password" : "off"}
             placeholder={item.placeholder || item.label}
             type={item.secret ? "password" : "text"}
             value={draftValue}
@@ -383,7 +412,7 @@ function RuntimeConfigField({
           />
           <div className="mt-2 flex items-center gap-2 text-xs text-[var(--muted)]">
             <CheckCircle2 size={13} className="text-[var(--green)]" />
-            Neuer Wert wird erst beim Speichern ersetzt.
+            Änderungen werden erst beim Speichern übernommen.
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
@@ -419,8 +448,8 @@ function cleanDraft(draft: Record<string, string>) {
 }
 
 function sourceLabel(source: RuntimeConfigItem["source"]) {
-  if (source === "database") return "Web";
-  if (source === "environment") return "ENV";
+  if (source === "database") return "Gespeichert";
+  if (source === "environment") return "Umgebung";
   if (source === "bootstrap_only") return "Bootstrap";
   return "fehlt";
 }

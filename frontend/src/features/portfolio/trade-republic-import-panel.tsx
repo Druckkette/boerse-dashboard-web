@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FileText, Save } from "lucide-react";
@@ -228,7 +230,7 @@ export function TradeRepublicTransactionImportPanel() {
             Depotbestand synchronisieren
             <span className="mt-1 block text-xs text-[var(--muted)]">
               Bereits verkaufte Positionen werden geschlossen. Deaktiviert:
-              bestehende offene Positionen bleiben erhalten.
+              Nur Buchungen und Journal aktualisieren. Der Depotbestand bleibt unverändert.
             </span>
           </span>
         </label>
@@ -266,7 +268,7 @@ export function TradeRepublicTransactionImportPanel() {
               value={String(result.positions.length)}
             />
             <MiniStat
-              label="Cash-Schätzung"
+              label="Saldo der Datei (nur EUR-Buchungen)"
               value={result.cash_balance_estimate.toLocaleString("de-DE", {
                 style: "currency",
                 currency: "EUR",
@@ -291,9 +293,7 @@ export function TradeRepublicTransactionImportPanel() {
                 </StatusChip>
               </div>
               <p className="text-sm text-[var(--muted)]">
-                Eindeutige ISIN-Treffer werden automatisch übernommen und beim
-                Speichern für künftige Importe hinterlegt.
-              </p>
+                <GlossaryText text={" Eindeutige ISIN-Treffer werden automatisch übernommen und beim Speichern für künftige Importe hinterlegt. "} /></p>
               {result.mappings.some((row) => row.ticker) && (
                 <button
                   type="button"
@@ -403,9 +403,7 @@ export function TradeRepublicTransactionImportPanel() {
                 Aktien-/Fondsübersicht
               </summary>
               <p className="mt-2 text-xs text-[var(--muted)]">
-                Alle Buchungen werden gespeichert. Derivate werden für die
-                Depotkurve separat über ihre ISIN bewertet.
-              </p>
+                <GlossaryText text={" Alle Buchungen werden gespeichert. Derivate werden für die Depotkurve separat über ihre ISIN bewertet. "} /></p>
               <ul className="mt-2 space-y-2 text-xs">
                 {result.skipped_positions.map((row) => (
                   <li className="break-words" key={row.isin}>
@@ -512,7 +510,7 @@ export function IsinMappingMaintenancePanel() {
   return (
     <details className="min-w-0 rounded border border-[var(--border)] bg-[var(--panel)] p-3 sm:p-5">
       <summary className="cursor-pointer font-semibold">
-        Gespeicherte ISIN-Zuordnungen ({rows.length})
+        <GlossaryText text={" Gespeicherte ISIN-Zuordnungen ("} />{rows.length})
       </summary>
       <p className="my-3 text-sm text-[var(--muted)]">
         Automatisch erkannte und eigene Zuordnungen werden beim nächsten Import
@@ -549,8 +547,7 @@ export function IsinMappingMaintenancePanel() {
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="min-w-0 text-sm">
-          Neue ISIN
-          <input
+          <GlossaryText text={" Neue ISIN "} /><input
             className="input-dark mt-1 min-h-11 text-base sm:text-sm"
             disabled={save.isPending}
             placeholder="US67066G1040"
@@ -631,7 +628,7 @@ export function ImportPreviewTable({ rows }: { rows: PortfolioImportRow[] }) {
 function MiniStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded border border-[var(--border)] p-3">
-      <div className="text-xs text-[var(--muted)]">{label}</div>
+      <div className="text-xs text-[var(--muted)]"><GlossaryLabel text={label} /></div>
       <div className="mt-1 break-words font-semibold tabular-nums">{value}</div>
     </div>
   );

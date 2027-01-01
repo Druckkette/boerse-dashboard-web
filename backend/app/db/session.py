@@ -6,7 +6,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core_config import get_settings
 
 
-engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+from app.members import context
+from sqlalchemy.pool import NullPool
+
+engine = (create_engine("postgresql+psycopg://", creator=context.connect, poolclass=NullPool, hide_parameters=True)
+          if context.enabled else create_engine(get_settings().database_url, pool_pre_ping=True))
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 

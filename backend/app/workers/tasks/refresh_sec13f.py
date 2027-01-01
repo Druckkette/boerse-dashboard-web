@@ -3,11 +3,14 @@ from __future__ import annotations
 from app.repositories import jobs as job_repository
 from app.services.sec13f import ingest_institutional_13f_payload, refresh_institutional_13f_from_sec
 from app.workers.celery_app import celery_app
+from app.workers.data_jobs import paused_data_job
 from app.workers.tasks.common import JobCancelled, raise_if_cancelled
 
 
 @celery_app.task(bind=True, name="refresh_sec13f")
 def refresh_sec13f(self, job_id: str | None = None, payload: dict | None = None) -> dict:
+    if skipped := paused_data_job(job_id, payload or {}):
+        return skipped
     payload = payload or {}
     job = job_repository.get_job(job_id) if job_id else None
     if job is None:

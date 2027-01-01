@@ -1,4 +1,12 @@
-import type { MarketAmpel, MarketAmpelPowerTrend } from "@/lib/types/api";
+import type { MarketAmpel, MarketAmpelCycleEvent, MarketAmpelPowerTrend } from "@/lib/types/api";
+
+export const cycleEventLabels: Record<MarketAmpelCycleEvent["kind"], string> = {
+  anchor_set: "Ankertag und Bodenmarke gesetzt",
+  rally_ended: "Rallyversuch beendet",
+  ftd_confirmed: "Startschuss bestätigt",
+  ftd_negated: "Startschuss negiert",
+  ftd_intraday_undercut: "FTD-Tief intraday unterschritten",
+};
 
 export function marketNumber(value: number | null | undefined, digits = 2) {
   return value == null || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("de-DE", { maximumFractionDigits: digits }).format(value);
@@ -59,7 +67,7 @@ export function powerTrendProgress(powertrend: MarketAmpelPowerTrend) {
       : pressure
         ? "Der Powertrend besteht formal weiter. Für die Erholung müssen die vier Startbedingungen wieder gleichzeitig erfüllt sein."
         : "Die vier Startbedingungen müssen am selben vollständigen, bestätigten Handelstag erfüllt sein.",
-    endRule: "Abschaltung erst, wenn die 21-EMA strikt unter die 50-SMA fällt. Gleichstand beendet den Powertrend nicht.",
-    pressureRule: "Unter Druck bei drei aufeinanderfolgenden Schlusskursen unter der 21-EMA oder einem Schlusskurs mehr als 0,5 ATR21 unter der 50-SMA."
+    endRule: "Abschaltung erst, wenn die 21-EMA strikt unter der 50-SMA liegt und der Tagesabschluss negativ ist. Gleichstand beendet den Powertrend nicht; positive und unveränderte Tage lösen keine Abschaltung aus.",
+    pressureRule: "Dashboard-Zusatzregel: Unter Druck bei drei aufeinanderfolgenden Schlusskursen unter der 21-EMA oder einem Schlusskurs mehr als 0,5 ATR21 unter der 50-SMA. Die Erholung erfordert erneut alle vier 10/5-Startbedingungen."
   };
 }

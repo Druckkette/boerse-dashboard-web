@@ -1,0 +1,4 @@
+# Build from the repository root before an offline Mac mini release.
+FROM dashboard-berichte30:api
+COPY backend/requirements.lock /tmp/requirements-pwa.lock
+RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements-pwa.lock && python -m pip check

@@ -136,3 +136,62 @@ def test_baseline_does_not_interrupt_running_statements(queue):
     work.enqueue([request()])
     assert work.claim() is None
     assert work.heartbeat(item)
+
+def test_baseline_preserves_filing_identity(queue):
+    now = datetime.now(UTC)
+    payload = {"filing":"edgar/001.txt","form":"10-Q"}
+    work.enqueue([work.WorkRequest("C","statements","revision:20261201",now,50,payload)])
+    work.finish(work.claim(), result={"complete":True},status="current",delay=timedelta(days=14))
+    work.enqueue([work.WorkRequest("C","statements","baseline",now,50)])
+    assert work.claim()["payload"]==payload
+
+def test_periodic_assessment_slot_after_backlog(queue):
+    now = datetime.now(UTC).replace(minute=12)
+    work.enqueue([
+        work.WorkRequest("B","beta","baseline",now-timedelta(hours=3),80),
+        work.WorkRequest("A","assessment","baseline",now-timedelta(minutes=6),90)])
+    assert work.claim(now=now)["ticker"]=="A"
+
+def test_late_fiftieth_session_wakes_assessment_and_preserves_retry(queue):
+    from app.db.models import Instrument, PriceBar
+    from app.services.report_planner import first_assessments
+    from uuid import uuid4
+    symbol="F"+uuid4().hex[:8].upper()
+    now=datetime.now(UTC)
+    with queue() as db:
+        instrument=Instrument(ticker=symbol,name='Test')
+        db.add(instrument)
+        db.flush()
+        target=instrument.id
+        db.add_all([PriceBar(instrument_id=target,date=now.date()-timedelta(days=i),source="yfinance",
+                            close=1,adj_close=None,fetched_at=now) for i in range(2,51)])
+        db.commit()
+        requests=first_assessments(db,[symbol,symbol],set(),now)
+    try:
+        assert len(requests)==work.enqueue(requests)==1
+        item=work.claim()
+        assert work.finish(item,result={},status="waiting_source",delay=timedelta(days=7))
+        assert not work.enqueue(requests)
+        assert not work.wake_price_dependents([symbol])["assessment"]
+        with queue() as db:
+            db.add(PriceBar(instrument_id=target,date=now.date()-timedelta(days=1),source="yfinance",close=1,
+                            adj_close=None,fetched_at=datetime.now(UTC)+timedelta(seconds=1)))
+            db.commit()
+        assert work.wake_price_dependents([symbol])["assessment"]==1
+        assert work.claim()["ticker"]==symbol
+    finally:
+        with queue() as db:
+            db.execute(delete(PriceBar).where(PriceBar.instrument_id==target))
+            db.execute(delete(Instrument).where(Instrument.id==target))
+            db.commit()
+
+
+def test_dedicated_sec_dispatch_bypasses_backlog_but_preserves_lease_and_backoff(queue):
+    work.enqueue([request(), request(group="sec13f")])
+    item = work.claim(allow_sec=True, data_group="sec13f")
+    assert item["data_group"] == "sec13f"
+    assert work.claim(allow_sec=True, data_group="sec13f") is None
+    work.finish(item, result={"ok": True}, status="current", delay=timedelta(hours=1))
+    work.enqueue([request(group="sec13f")])
+    assert work.claim(allow_sec=True, data_group="sec13f") is None
+    assert work.claim()["data_group"] == "statements"

@@ -24,8 +24,13 @@ def expected_us_market_session(now: datetime | None = None) -> ExpectedMarketSes
     on weekends and on exchange holidays the latest completed session is expected.
     """
 
+    return expected_ticker_market_session("", now)
+
+
+def expected_ticker_market_session(ticker: str, now: datetime | None = None) -> ExpectedMarketSession:
+    """Most recent session that has opened on this instrument's exchange."""
     current = _as_utc(now or datetime.now(UTC))
-    calendar = _xnys_calendar()
+    calendar = _ticker_calendar(ticker)
     start = pd.Timestamp((current - timedelta(days=14)).date())
     end = pd.Timestamp((current + timedelta(days=1)).date())
     sessions = calendar.sessions_in_range(start, end)

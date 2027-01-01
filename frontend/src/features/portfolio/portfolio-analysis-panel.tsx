@@ -1,27 +1,34 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api/client";
 import { useViewState } from "@/lib/view-state";
 import { SavedViews } from "@/components/ui/saved-views";
 import { QueryState } from "@/components/ui/query-state";
 import type { PortfolioAnalysis } from "@/lib/types/analysis";
+import styles from "./portfolio-journal.module.css";
 
 const defaults = { tab: "attribution", sessions: 21, sector: "all", sectorShock: -10, fxShock: -5 };
 const percent = (value: number | null | undefined) => value == null ? "Nicht verfügbar" : `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} %`;
 const money = (value: number | null | undefined, currency: string) => value == null ? "Nicht verfügbar" : value.toLocaleString("de-DE", { style: "currency", currency, maximumFractionDigits: 2 });
 
-export function PortfolioAnalysisPanel() {
-  const [open, setOpen] = useState(false);
+export function PortfolioAnalysisPanel({ open: controlledOpen, onOpenChange }: { open?: boolean; onOpenChange?: (open: boolean) => void } = {}) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controlledOpen ?? localOpen;
+  const setOpen = onOpenChange ?? setLocalOpen;
   const [view, setView] = useViewState("portfolio", defaults);
   const params = new URLSearchParams({ sessions: String(view.sessions), sector_shock: String(view.sectorShock), fx_shock: String(view.fxShock), shocked_sector: view.sector });
   const query = useQuery({ queryKey: ["portfolio-analysis", params.toString()], queryFn: () => api.portfolioAnalysis(params.toString()), enabled: open, staleTime: 60_000 });
   const data = query.data;
-  return <details className="dashboard-section" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer text-base font-semibold">Depotanalyse <span className="ml-2 text-xs font-normal text-[#687386]">Ergebnisbeiträge · Konzentration · Earnings · Szenarien</span></summary>
-    {open && <div className="mt-4 space-y-4">
+  return <details className={onOpenChange ? styles.disclosure : "dashboard-section"} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    {onOpenChange ? <summary><span><strong>Depotanalyse</strong><small>Ergebnisbeiträge · Konzentration · Earnings · Szenarien</small></span><ChevronDown size={17} aria-hidden="true" /></summary> :
+      <summary className="cursor-pointer text-base font-semibold">Depotanalyse <span className="ml-2 text-xs font-normal text-[#687386]">Ergebnisbeiträge · Konzentration · Earnings · Szenarien</span></summary>}
+    {open && <div className={onOpenChange ? `${styles.body} space-y-4` : "mt-4 space-y-4"}>
       <SavedViews scope="portfolio" />
       <nav className="flex flex-wrap gap-2" aria-label="Depotanalyse Bereiche">{[["attribution", "Ergebnis erklären"], ["risk", "Konzentration & Risiko"], ["earnings", "Earnings-Exposition"], ["scenarios", "Szenarien"]].map(([key, label]) => <button key={key} type="button" className={`app-button ${view.tab === key ? "app-button-primary" : ""}`} aria-pressed={view.tab === key} onClick={() => setView({ tab: key })}>{label}</button>)}</nav>
       <QueryState error={query.error} loading={query.isLoading} hasData={Boolean(data)} onRetry={() => query.refetch()} />
@@ -45,7 +52,7 @@ function Attribution({ data, sessions, onPeriod }: { data: PortfolioAnalysis; se
     <p className="app-notice">{a.note} Zeitraum: {a.start} bis {a.end}. Bewertbar: {a.covered_count}/{a.total_count} Instrumente.</p>
     <div className="grid gap-3 sm:grid-cols-3"><Metric label="Gesamtbeitrag" value={money(a.result, data.currency)} /><Metric label="Cash: Wechselkurseffekt" value={money(a.cash_fx, data.currency)} /><Metric label="Externe Cashbewegungen" value={money(a.external_cash_flow, data.currency)} /></div>
     <div className="space-y-2">{a.rows.filter(row => row.result !== null).sort((x, y) => Math.abs(y.result!) - Math.abs(x.result!)).map(row => <div key={row.ticker} className="grid grid-cols-[80px_1fr_110px] items-center gap-3 text-sm"><Link className="font-semibold text-[#0f766e]" href={`/stocks/${encodeURIComponent(row.ticker)}`}>{row.ticker}</Link><div className="h-2 rounded bg-slate-100"><div className={`h-2 rounded ${row.result! < 0 ? "bg-[#c2413b]" : "bg-[#138a57]"}`} style={{ width: `${Math.abs(row.result!) / max * 100}%` }} /></div><span className="text-right tabular-nums">{money(row.result, data.currency)}</span></div>)}</div>
-    <details><summary className="cursor-pointer text-sm font-semibold">Beiträge nachvollziehen</summary><p className="my-2 text-xs text-[#687386]">{a.decomposition} Kosten enthalten Gebühren und Steuern.</p><div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead><tr>{["Aktie", "Anfang", "Ende", "Kurseffekt", "FX Anfangsbestand", "Kosten", "Handel & Wechselwirkung", "Ergebnis"].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{a.rows.map(row => <tr key={row.ticker} className="border-t border-[#e3e8ef]"><th className="p-2">{row.ticker}</th>{[row.opening_value, row.ending_value, row.price_effect, row.fx_effect, row.costs, row.trading_and_interaction, row.result].map((value, i) => <td key={i} className="p-2 tabular-nums">{money(value, data.currency)}</td>)}</tr>)}</tbody></table></div></details>
+    <details><summary className="cursor-pointer text-sm font-semibold">Beiträge nachvollziehen</summary><p className="my-2 text-xs text-[#687386]">{a.decomposition} Kosten enthalten Gebühren und Steuern.</p><div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead><tr>{["Aktie", "Anfang", "Ende", "Kurseffekt", "FX Anfangsbestand", "Kosten", "Handel & Wechselwirkung", "Ergebnis"].map(label => <th key={label} className="p-2"><GlossaryLabel text={label} /></th>)}</tr></thead><tbody>{a.rows.map(row => <tr key={row.ticker} className="border-t border-[#e3e8ef]"><th className="p-2">{row.ticker}</th>{[row.opening_value, row.ending_value, row.price_effect, row.fx_effect, row.costs, row.trading_and_interaction, row.result].map((value, i) => <td key={i} className="p-2 tabular-nums">{money(value, data.currency)}</td>)}</tr>)}</tbody></table></div></details>
   </div>;
 }
 
@@ -71,6 +78,6 @@ function Scenarios({ data, view, onApply }: { data: PortfolioAnalysis; view: typ
 }
 
 function Allocation({ title, rows }: { title: string; rows: { name: string; weight_pct: number }[] }) {
-  return <div><h3 className="mb-3 font-semibold">{title}</h3><div className="space-y-3">{rows.map(row => <div key={row.name}><div className="mb-1 flex justify-between gap-2 text-sm"><span>{row.name}</span><strong>{percent(row.weight_pct)}</strong></div><div className="h-2 rounded bg-slate-100"><div className="h-2 rounded bg-[#0f766e]" style={{ width: `${Math.min(100, Math.max(0, row.weight_pct))}%` }} /></div></div>)}</div></div>;
+  return <div><h3 className="mb-3 font-semibold"><GlossaryLabel text={title} /></h3><div className="space-y-3">{rows.map(row => <div key={row.name}><div className="mb-1 flex justify-between gap-2 text-sm"><span>{row.name}</span><strong>{percent(row.weight_pct)}</strong></div><div className="h-2 rounded bg-slate-100"><div className="h-2 rounded bg-[#0f766e]" style={{ width: `${Math.min(100, Math.max(0, row.weight_pct))}%` }} /></div></div>)}</div></div>;
 }
-function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-lg border border-[#e3e8ef] bg-white p-3"><p className="text-xs text-[#687386]">{label}</p><p className="mt-2 text-xl font-semibold tabular-nums">{value}</p></div>; }
+function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-lg border border-[#e3e8ef] bg-white p-3"><p className="text-xs text-[#687386]"><GlossaryLabel text={label} /></p><p className="mt-2 text-xl font-semibold tabular-nums">{value}</p></div>; }

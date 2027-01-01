@@ -8,6 +8,9 @@ import pandas as pd
 
 
 ISIN_TO_YAHOO: dict[str, str] = {
+    "US22788C1053": "CRWD",
+    "MHY2106R1100": "LPG",
+    "IE00BWBXM617": "ZPDH.DE",
     "US0378331005": "AAPL",
     "US5949181045": "MSFT",
     "US67066G1040": "NVDA",
@@ -315,8 +318,14 @@ def reconstruct_open_positions(
     rows: list[TradeRepublicTransactionRow],
     ticker_by_isin: dict[str, str],
 ) -> tuple[list[TradeRepublicPosition], list[TradeRepublicSkippedPosition]]:
+    from app.domain.portfolio.trade_ledger import cancelled_sales
+    rows = list(rows)
+    excluded = cancelled_sales([dict(type=r.transaction_type, date=r.date, isin=r.isin,
+                                     currency=r.currency, shares=r.shares, price=r.price) for r in rows])
     states: dict[str, dict] = {}
-    for row in rows:
+    for index, row in enumerate(rows):
+        if index in excluded:
+            continue
         if not row.isin:
             continue
         state = states.setdefault(

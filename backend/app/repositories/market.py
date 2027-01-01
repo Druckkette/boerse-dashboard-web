@@ -18,7 +18,7 @@ class MarketPricePoint:
     close: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MarketOhlcvPoint:
     ticker: str
     date: date
@@ -216,7 +216,8 @@ def load_cached_ohlcv(ticker: str, *, start_date: date) -> list[MarketOhlcvPoint
                 close=close_value,
                 volume=float(volume or 0),
                 fetched_at=fetched_at,
-                ohlc_complete=all(value is not None for value in (open_, high, low)),
+                ohlc_complete=(open_ is not None and low is not None and high is not None
+                               and 0 < low <= open_ <= high and low <= close_value <= high),
             )
         )
     return points
@@ -247,36 +248,64 @@ def load_cached_ohlcv_for_tickers(tickers: Iterable[str], *, start_date: date) -
                     PriceBar.close.is_not(None),
                 )
                 .order_by(Instrument.ticker.asc(), PriceBar.date.asc())
-            ).all()
+                .execution_options(yield_per=4096)
+            )
+            series: dict[str, list[MarketOhlcvPoint]] = {ticker: [] for ticker in clean_tickers}
+            labels = {symbol: symbol for symbol in clean_tickers}
+            dates = {}
+            for row_ticker, bar_date, open_, high, low, close, volume, fetched_at in rows:
+                close_value = float(close)
+                symbol = labels[row_ticker]
+                series[symbol].append(
+                    MarketOhlcvPoint(
+                        ticker=symbol,
+                        date=dates.setdefault(bar_date, bar_date),
+                        open=float(open_ if open_ is not None else close_value),
+                        high=float(high if high is not None else close_value),
+                        low=float(low if low is not None else close_value),
+                        close=close_value,
+                        volume=float(volume or 0),
+                        fetched_at=fetched_at,
+                        ohlc_complete=(open_ is not None and low is not None and high is not None
+                                       and 0 < low <= open_ <= high and low <= close_value <= high),
+                    )
+                )
     except SQLAlchemyError as exc:
         raise MarketRepositoryUnavailable(str(exc)) from exc
 
-    series: dict[str, list[MarketOhlcvPoint]] = {ticker: [] for ticker in clean_tickers}
-    for row_ticker, bar_date, open_, high, low, close, volume, fetched_at in rows:
-        close_value = float(close)
-        series.setdefault(str(row_ticker), []).append(
-            MarketOhlcvPoint(
-                ticker=str(row_ticker),
-                date=bar_date,
-                open=float(open_ if open_ is not None else close_value),
-                high=float(high if high is not None else close_value),
-                low=float(low if low is not None else close_value),
-                close=close_value,
-                volume=float(volume or 0),
-                fetched_at=fetched_at,
-                ohlc_complete=all(value is not None for value in (open_, high, low)),
-            )
-        )
     return {ticker: points for ticker, points in series.items() if points}
 
 
-def upsert_breadth_daily(points: Iterable[BreadthDailyWrite]) -> int:
+def upsert_breadth_daily(points: Iterable[BreadthDailyWrite], *, snapshot=None, job_id="") -> int:
     incoming = list(points)
     if not incoming:
         return 0
 
     try:
         with SessionLocal() as db:
+            if snapshot is not None:
+                from sqlalchemy import text
+                db.execute(text("SELECT pg_advisory_xact_lock(7748125)"))
+                if job_id:
+                    from app.db.models import Job
+                    if db.scalar(select(Job.status).where(Job.job_id == job_id).with_for_update()) != "running":
+                        raise MarketRepositoryUnavailable("Veröffentlichung abgebrochen.")
+                latest = db.scalar(select(BreadthDaily).where(BreadthDaily.universe == incoming[-1].universe)
+                                   .order_by(BreadthDaily.date.desc()).limit(1))
+                if latest and (latest.date > snapshot.date or (latest.date == snapshot.date and
+                        (latest.metadata_json or {}).get("observed_at", "") > incoming[-1].metadata_json.get("observed_at", ""))):
+                    raise MarketRepositoryUnavailable("Ein neuerer Marktstand wurde bereits veröffentlicht.")
+                prior = db.scalar(select(BreadthDaily).where(BreadthDaily.universe == incoming[0].universe,
+                                    BreadthDaily.date < incoming[0].date).order_by(BreadthDaily.date.desc()).limit(1))
+                if prior and abs(incoming[0].ad_line - prior.ad_line - incoming[0].advancers + incoming[0].decliners) > 0.001:
+                    raise MarketRepositoryUnavailable("Marktbreitenhistorie inzwischen geändert.")
+                target = db.scalar(select(MarketSnapshot).where(MarketSnapshot.date == snapshot.date))
+                if target is None:
+                    target = MarketSnapshot(date=snapshot.date)
+                    db.add(target)
+                for key in ("ampel_phase", "warning_count", "breadth_mode", "volatility_regime", "metrics_json"):
+                    setattr(target, key, getattr(snapshot, key))
+                target.generated_at = datetime.now(UTC)
             written = 0
             for point in incoming:
                 row = db.scalars(

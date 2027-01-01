@@ -12,7 +12,7 @@ import re
 from billiard.exceptions import SoftTimeLimitExceeded, TimeLimitExceeded
 
 from app.data_sources.yfinance_client import fetch_daily_price_bars_strict as fetch_daily_price_bars
-from app.repositories.prices import PriceBarWrite, list_price_bars, upsert_price_bars
+from app.repositories.prices import IncompletePriceBasis, PriceBarWrite, list_price_bars, upsert_price_bars
 
 
 REPAIR_TIMEOUT_SECONDS = 10
@@ -52,6 +52,8 @@ def repair_chart_history(
     *,
     start_date: date,
     end_date: date,
+    expected_splits: dict[str, float] | None = None,
+    min_fresh_bars: int = MIN_FRESH_BARS,
 ) -> dict:
     """Refresh a complete shared price basis, or leave the existing cache intact.
 
@@ -173,9 +175,9 @@ def repair_chart_history(
             if getattr(bar, "stock_split", None)
         }
 
-    if len(incoming) < MIN_FRESH_BARS:
+    if len(incoming) < min_fresh_bars:
         result["message"] = (
-            "Weniger als 25 gültige neue Handelstage; vorhandene Kurse bleiben erhalten."
+            f"Weniger als {min_fresh_bars} gültige neue Handelstage; vorhandene Kurse bleiben erhalten."
         )
         return result
     if result["invalid_records"]:
@@ -198,12 +200,23 @@ def repair_chart_history(
             "Neue Historie ist verkürzt, lückenhaft oder veraltet; vorhandene Preisbasis bleibt erhalten."
         )
         return result
+    if expected_splits and not all(result["split_events"].get(day) == ratio for day, ratio in expected_splits.items()):
+        result.update(reason_code="split_unconfirmed", message="Der vollständige Neuabruf bestätigt den Split noch nicht.")
+        return result
     result["coverage_complete"] = True
     jump_dates = [
         right.date.isoformat()
         for left, right in zip(incoming, incoming[1:])
-        if abs(right.close - left.close) > left.close * 0.60
+        if right.close >= 1.4 * left.close or left.close >= 1.4 * right.close
     ]
+    split_days = [date.fromisoformat(day) for day in result["split_events"]]
+    if any(
+        (right.close >= 1.4 * left.close or left.close >= 1.4 * right.close)
+        and any(abs((right.date - day).days) <= 4 for day in split_days)
+        for left, right in zip(incoming, incoming[1:])
+    ):
+        result.update(reason_code="split_unconfirmed", message="Auch der Neuabruf enthält einen ungeklärten Kurssprung am Split.")
+        return result
     result["extreme_jump_dates"] = jump_dates
     result["fresh_jump_verified"] = bool(jump_dates)
     writes = [
@@ -220,9 +233,13 @@ def repair_chart_history(
         )
         for bar in incoming
     ]
-    result["records_written"] = upsert_price_bars(
-        clean, writes, source="yfinance", yahoo_symbol=symbol
-    )
+    try:
+        result["records_written"] = upsert_price_bars(
+            clean, writes, source="yfinance", yahoo_symbol=symbol, verified_jump_dates=jump_dates,
+        )
+    except IncompletePriceBasis:
+        result.update(reason_code="cache_changed", message="Kurscache wurde während der Reparatur erweitert.")
+        return result
     result.update(
         ok=not jump_dates,
         reason_code="partially_repaired" if jump_dates else "repaired",

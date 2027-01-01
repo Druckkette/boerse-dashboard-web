@@ -64,7 +64,48 @@ class KpiCard(BaseModel):
     tone: Literal["good", "neutral", "warning", "bad"]
 
 
+class MarketAmpelCycleEvent(BaseModel):
+    date: str
+    kind: Literal["anchor_set", "rally_ended", "ftd_confirmed", "ftd_negated", "ftd_intraday_undercut"]
+    anchor_date: str
+    floor_mark: float | None = None
+    startschuss_date: str | None = None
+    startschuss_low: float | None = None
+    session_low: float | None = None
+    reason: str
+
+
+class MarketTrendQualityCheck(BaseModel):
+    code: str
+    label: str
+    passed: bool
+    detail: str
+
+
+class MarketTrendQuality(BaseModel):
+    confirmed: bool
+    as_of: str
+    confirmed_since: str | None = None
+    established_since: str | None = None
+    label: str
+    passed_count: int
+    total_count: int
+    checks: list[MarketTrendQualityCheck]
+    rule_origin: Literal["dashboard"] = "dashboard"
+    explanation: str = "Zusätzliche Buch-/Dashboard-Bestätigung. Sie verändert den frühen Marktstatus und den Rallytag nicht."
+
+
 class MarketTrendAmpel(BaseModel):
+    market_status: str | None = None
+    trend_quality: MarketTrendQuality | None = None
+    active_dist_count: int | None = None
+    rolling_dist_count_25: int | None = None
+    distribution_cycle_start_date: str | None = None
+    phase_reason_code: str | None = None
+    rule_origin: str = "legacy"
+    last_changed_at: str | None = None
+    last_change_reason: str | None = None
+    last_cycle_event: MarketAmpelCycleEvent | None = None
     previous_phase: str | None = None
     previous_phase_as_of: str | None = None
     logic: Literal["current", "ibd"] = "current"
@@ -102,7 +143,7 @@ class MarketAmpelHero(BaseModel):
 
 
 class MarketAmpelLight(BaseModel):
-    key: Literal["rot", "gelb_startschuss", "gruen", "aufwaertstrend", "gelb_trend_unter_druck", "gelb_rally_unter_druck"]
+    key: Literal["rot", "rallyversuch", "gelb_startschuss", "gruen", "aufwaertstrend", "gelb_trend_unter_druck", "gelb_rally_unter_druck"]
     label: str
     active: bool
     rule: str
@@ -121,6 +162,12 @@ class MarketAmpelPhaseInfo(BaseModel):
 
 
 class MarketAmpelCycle(BaseModel):
+    active_dist_count: int | None = None
+    rolling_dist_count_25: int | None = None
+    distribution_cycle_start_date: str | None = None
+    phase_reason_code: str | None = None
+    rally_day: int | None = None
+    last_event: MarketAmpelCycleEvent | None = None
     anchor_date: str | None = None
     anchor_current: bool = False
     floor_mark: float | None = None
@@ -169,6 +216,10 @@ class MarketAmpelWarningCheck(BaseModel):
 
 
 class MarketAmpelChartPoint(BaseModel):
+    ruleset_version: str = "legacy"
+    active_dist_count: int | None = None
+    rolling_dist_count_25: int | None = None
+    trend_quality_confirmed: bool | None = None
     date: str
     open: float | None = None
     high: float | None = None
@@ -217,7 +268,25 @@ class MarketAmpelPowerTrend(BaseModel):
     reason: str = ""
 
 
+class MarketAmpelRecovery(BaseModel):
+    rally_day: int
+    above_sma50: bool
+    rising_structure: bool
+    high_date: str | None = None
+    high: float | None = None
+    missing_ftd_conditions: list[str]
+
+
 class MarketAmpelResponse(BaseModel):
+    ruleset_version: str = "legacy"
+    market_status: str | None = None
+    trend_quality: MarketTrendQuality | None = None
+    active_dist_count: int | None = None
+    rolling_dist_count_25: int | None = None
+    distribution_cycle_start_date: str | None = None
+    rule_origin: str = "legacy"
+    rule_notes: list[str] = Field(default_factory=list)
+    recovery: MarketAmpelRecovery | None = None
     component_errors: list[str] = Field(default_factory=list)
     logic: Literal["current", "ibd"] = "current"
     as_of: str
@@ -238,6 +307,7 @@ class MarketAmpelResponse(BaseModel):
     phase_info: MarketAmpelPhaseInfo
     lights: list[MarketAmpelLight]
     cycle: MarketAmpelCycle
+    cycle_events: list[MarketAmpelCycleEvent] = Field(default_factory=list)
     change_cards: list[MarketAmpelChangeCard]
     distance_tiles: list[MarketAmpelDistanceTile]
     warning_checks: list[MarketAmpelWarningCheck]
@@ -412,12 +482,16 @@ class MarketBreadthSignal(BaseModel):
 
 class MarketBreadthOverviewResponse(BaseModel):
     as_of: str
+    intraday: bool = False
+    observed_at: datetime | None = None
     universe: str
     source: Literal["database", "missing"]
     data_status: Literal["fresh", "stale", "missing"]
     message: str = ""
     coverage_ratio: float
+    coverage_target_ratio: float | None = None
     loaded_universe: int = 0
+    covered_universe: int | None = None
     requested_universe: int | None = None
     signals: list[MarketBreadthSignal]
     points: list[MarketBreadthOverviewPoint]
@@ -1022,12 +1096,29 @@ class Institutional13FTrendItem(BaseModel):
     source_url: str = ""
 
 
+class Matched13FComparison(BaseModel):
+    previous_period: str
+    reporting_managers_count: int
+    matched_holders_count: int
+    current_holder_count: int
+    previous_holder_count: int
+    current_shares: float
+    previous_shares: float
+    shares_delta_pct: float | None = None
+    increased_count: int
+    decreased_count: int
+    new_positions_count: int
+    exited_positions_count: int
+    trend: Literal["positive", "negative", "neutral"]
+
+
 class Preliminary13FReport(BaseModel):
     report_period: str
     holder_count: int
     total_shares: float
     total_value_usd: float
     latest_filing_date: str | None = None
+    matched_comparison: Matched13FComparison | None = None
 
 
 class Institutional13FTrendResponse(BaseModel):
@@ -1105,6 +1196,8 @@ class PortfolioPosition(BaseModel):
     previous_close: float | None = None
     previous_close_date: str | None = None
     price_as_of: str | None = None
+    quote_as_of: str | None = None
+    quote_status: Literal["current", "stale", "missing"] = "missing"
     pnl_abs: float = 0
     currency: str = "EUR"
     buy_date: str | None = None
@@ -1185,6 +1278,7 @@ class PortfolioPositionWriteResponse(BaseModel):
 
 
 class PortfolioPositionStopRequest(FinancialInput):
+    currency: str | None = None
     stop_price: float | None = Field(default=None, gt=0)
 
 
@@ -1350,6 +1444,7 @@ class TradeRepublicTransactionImportResponse(BaseModel):
     rows_imported: int
     transactions_total: int
     cash_balance_estimate: float
+    cash_balance_by_currency: dict[str, float] = Field(default_factory=dict)
     positions: list[PortfolioImportRow]
     mappings: list[TradeRepublicIsinMappingItem]
     skipped_positions: list[TradeRepublicSkippedPosition] = Field(default_factory=list)
@@ -1370,7 +1465,22 @@ class IsinMappingListResponse(BaseModel):
     mappings: list[TradeRepublicIsinMappingItem]
 
 
+class PortfolioDay(BaseModel):
+    date: str
+    previous_dates: list[str]
+    fetched_at: str | None = None
+    provisional: bool = False
+    amount: float | None = None
+    percent: float | None = None
+    previous_value: float | None = None
+    flows: float | None = None
+    contributions: dict[str, float] = Field(default_factory=dict)
+    missing: list[str] = Field(default_factory=list)
+    carried: list[str] = Field(default_factory=list)
+
+
 class PortfolioSnapshotResponse(BaseModel):
+    day: PortfolioDay | None = None
     currency: str = "EUR"
     as_of: str
     total_value: float
@@ -1382,7 +1492,7 @@ class PortfolioSnapshotResponse(BaseModel):
     beta_balancer: float | None = None
     max_depot_loss_abs: float | None = None
     max_depot_loss_available: bool = False
-    max_depot_loss_pct: float
+    max_depot_loss_pct: float | None
     stop_coverage_count: int = 0
     stop_coverage_total: int = 0
     stop_coverage_pct: float = 0.0
@@ -1477,6 +1587,7 @@ class BuyStrengthAssessmentResponse(BaseModel):
 
 
 class PortfolioPositionSizeRequest(FinancialInput):
+    available_cash: float | None = Field(default=None, ge=0)
     depot_value: float = Field(default=0, ge=0)
     risk_per_position_pct: float = Field(default=1.0, ge=0.1, le=5)
     target_risk_contribution: float = Field(default=0.20, ge=0.05, le=0.50)
@@ -1502,7 +1613,7 @@ class PortfolioPositionSizeResponse(BaseModel):
     max_shares_by_balancer: int | None = None
     recommended_max_shares: int
     recommended_position_value: float
-    limiting_factor: Literal["loss_budget", "beta_balancer", "insufficient_data"]
+    limiting_factor: Literal["purchasing_power", "loss_budget", "beta_balancer", "insufficient_data"]
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -2016,7 +2127,7 @@ class AppSettings(BaseModel):
     pushover_configured: bool = False
     rs_rating_source: Literal["csv_latest", "computed"]
     data_jobs_enabled: bool
-    market_ampel_logic: Literal["current", "ibd"] = "current"
+    market_ampel_logic: Literal["current", "ibd"] = "ibd"
     assessment_score_weights: AssessmentScoreWeights
     sell_rule_setup: dict = Field(default_factory=dict)
 

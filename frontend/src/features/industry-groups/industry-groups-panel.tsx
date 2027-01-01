@@ -1,8 +1,11 @@
 "use client";
+import { GlossaryText } from "@/components/ui/explanation";
+
 
 import { useMemo } from "react";
 import { useViewState } from "@/lib/view-state";
 import { SavedViews } from "@/components/ui/saved-views";
+import journal from "@/components/ui/journal-shell.module.css";
 import { IndustryRotation } from "./industry-rotation";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -84,17 +87,17 @@ export function IndustryGroupsPanel() {
         </div>
       </section>
 
-      {query.isError && <div className="rounded-[14px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Industry-Group-RS konnte nicht geladen werden.</div>}
+      {query.isError && <div className="rounded-[14px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><GlossaryText text={"Industry-Group-RS konnte nicht geladen werden."} /></div>}
       {query.isLoading && <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 text-sm text-[#687386]">Daten werden geladen…</div>}
 
       {!query.isLoading && !query.isError && (
         <section className="overflow-hidden rounded-[14px] border border-[#e3e8ef] bg-white shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
-          <div className="overflow-x-auto">
+          <div className={journal.tableScroll} role="region" aria-label="Branchenranking" tabIndex={0}>
             <table className="w-full min-w-[1260px] text-left text-sm">
               <thead className="border-b border-[#e3e8ef] bg-[#f6f8fb] text-xs text-[#687386]">
                 <tr>
                   {["Rank", "Industry Group", "Sektor", "Mitglieder", "RS", "1M", "3M", "6M", "12M", "Δ5D", "Δ20D", "Top Aktie"].map((label) => (
-                    <th key={label} className="px-3 py-3 font-medium">{label}</th>
+                    <th key={label} scope="col" data-journal-column={label === "Industry Group" || undefined} className="px-3 py-3 font-medium">{label === "Industry Group" ? "Branche" : label}</th>
                   ))}
                 </tr>
               </thead>
@@ -102,10 +105,10 @@ export function IndustryGroupsPanel() {
                 {visible.map((row) => (
                   <tr key={row.code} className="border-b border-[#eef2f6] last:border-0 hover:bg-[#f9fbfc]">
                     <td className="px-3 py-3 font-semibold tabular-nums" title={rankStatusLabel(row)}>{row.is_ranked && row.rank ? `#${row.rank}` : "–"}</td>
-                    <td className="px-3 py-3">
+                    <th scope="row" data-journal-column className="px-3 py-3 font-normal">
                       <Link className="font-semibold text-[#0f766e] hover:underline" href={`/industry-groups/${encodeURIComponent(row.code)}`}>{row.name}</Link>
                       <div className="mt-0.5 text-xs text-[#687386]">{row.code} · {row.industry_family}</div>
-                    </td>
+                    </th>
                     <td className="px-3 py-3">{row.sector}</td>
                     <td className="px-3 py-3 tabular-nums">{row.member_count}</td>
                     <td className="px-3 py-3 font-semibold tabular-nums">{row.rs_score != null ? Math.round(row.rs_score) : "–"}</td>

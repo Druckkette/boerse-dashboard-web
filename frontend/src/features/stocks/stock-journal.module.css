@@ -1,0 +1,157 @@
+.board {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.title {
+  color: var(--journal-ink);
+  font: 400 clamp(26px, 3.6vw, 39px)/1.1 "Market Journal Serif", Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+.search, .sectionHeader, .identityTop, .identityFacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding: 13px var(--journal-inset);
+}
+
+.search form { flex: 1 1 290px; max-width: 410px; }
+.search input { min-height: 44px; }
+.search > div, .sectionHeader > div, .identityFacts > div { min-width: 0; }
+.search .title, .sectionHeader .title { margin-block: 3px; }
+.sectionHeader { border-bottom: 1px solid var(--journal-rule); }
+.sectionHeader > span { max-width: 100%; }
+
+.dailyBody > p { padding: 10px var(--journal-inset); }
+.dailyGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+.daily .dailyStock {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.daily .dailyStock > div { padding: 10px var(--journal-inset); }
+.dailyStock + .dailyStock { border-inline-start: 1px solid var(--journal-rule); }
+.daily .dailyStock h3 { font: 600 22px/1.15 "Market Journal Sans", system-ui, sans-serif; }
+.daily .dailyMetrics {
+  margin-top: 8px;
+  padding: 7px 0 0;
+  border: 0;
+  border-top: 1px solid var(--journal-rule);
+  border-radius: 0;
+  background: transparent;
+}
+.dailyMetrics dt { overflow-wrap: anywhere; }
+.dailyLink { color: white; }
+.daily .dailyLink, .backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--journal-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.daily .dailyLink { width: auto; padding: 4px 0; background: transparent; }
+.daily :global(:is(.text-teal-700, .text-teal-800)) { color: var(--journal-accent); }
+
+.research > section, .research > details {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--journal-surface);
+}
+.research > * + :is(section, details) { border-bottom: 1px solid var(--journal-rule); }
+.research > :last-child { border-bottom: 0; }
+.research > section > button { padding-inline: var(--journal-inset); }
+.research > details { padding: 7px var(--journal-inset); }
+.research > details > summary { display: flex; align-items: center; gap: 6px; }
+.research > details > summary::before { content: "›"; color: var(--journal-accent); }
+.research > details[open] > summary::before { transform: rotate(90deg); }
+.research > section > button:focus-visible, .research > details > summary:focus-visible { outline-offset: -3px; }
+
+.identityTop {
+  align-items: flex-start;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--journal-rule);
+}
+.identityTop > details { min-width: 0; }
+.identityFacts { align-items: end; }
+.identity .title { margin-block: 4px; }
+.identityFacts > div > p { overflow-wrap: anywhere; }
+.quote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px 8px;
+}
+.quote > p { flex-basis: 100%; text-align: right; font-size: clamp(19px, 3vw, 28px); }
+.quote > span { font-size: 12px; }
+.sources { padding: 0 var(--journal-inset) 4px; color: var(--journal-muted); font-size: 12px; }
+.sources > summary { width: fit-content; align-content: center; }
+.sources[open] { padding-bottom: 10px; }
+.areaSelect { display: grid; align-items: center; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); gap: 8px; padding: 6px var(--journal-inset); color: var(--journal-muted); }
+.tabs { position: sticky; z-index: 8; top: var(--app-header-height, 88px); flex-wrap: wrap; gap: 2px 8px; padding: 4px var(--journal-inset); }
+.tab { display: inline-flex; align-items: center; gap: 7px; padding-inline: 8px; color: var(--journal-muted); border-bottom: 2px solid transparent; }
+.tab:hover { background: var(--journal-band); }
+.tab[aria-current="page"] { color: var(--journal-accent); border-bottom-color: var(--journal-accent); font-weight: 600; }
+.detail :global(.dashboard-section) { border-radius: 0; }
+.assessment { padding: 13px var(--journal-inset); }
+.assessment .title { font-size: clamp(24px, 2.7vw, 33px); }
+.assessment .score {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: min(180px, 100%);
+  padding: 6px 12px;
+  border-inline-start: 2px solid var(--mj-tone, var(--journal-rule));
+  background: var(--journal-band);
+}
+.scoreNumber { font-size: 23px; color: var(--mj-tone, var(--journal-ink)); }
+
+.chartPanel { min-width: 0; }
+.chartOptions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px var(--journal-inset); border-bottom: 1px solid var(--journal-rule); }
+.chartOptions button { border-bottom: 2px solid transparent; color: var(--journal-muted); font-size: 12px; }
+.chartOptions button[aria-pressed="true"] { border-color: var(--journal-accent); color: var(--journal-accent); font-weight: 600; }
+.chartPanel .chart { border: 0; border-radius: 0; padding: 12px var(--journal-inset); box-shadow: none; }
+.chartPanel .chart[data-chart-fullscreen="true"] { padding: 12px; }
+.chartPanel .chartNote { padding: 0 var(--journal-inset) 12px; font-size: 12px; }
+
+@media (max-width: 650px) {
+  .dailyGrid { grid-template-columns: minmax(0, 1fr); }
+  .dailyStock + .dailyStock { border-inline-start: 0; border-top: 1px solid var(--journal-rule); }
+  .identityFacts { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); gap: 8px; }
+  .quote > span { text-align: right; }
+  .chartOptions > span { display: none; }
+  .chart:not([data-chart-fullscreen="true"]) :global([data-chart-surface="true"]) { height: clamp(310px, 55svh, 430px); }
+}
+
+@media (min-width: 1024px) { .areaSelect { display: none; } }
+
+:global(.modern-shell) .board {
+  --journal-surface: light-dark(#fff,#1b252b);
+  --journal-rule: light-dark(#dfe6e9,#3d515b);
+  gap:16px;
+}
+:global(.modern-shell) .board .title {
+  font:600 clamp(21px,2.4vw,29px)/1.2 "Market Journal Sans",system-ui,sans-serif;
+  letter-spacing:-.03em;
+}
+.board :is(.identity,.search,.daily,.areaSelect,.tabs,.assessment,.chartPanel,.score,.research) { border-radius:14px }
+.board .identityTop { align-items:center; gap:4px 14px }
+.actionJump { display:inline-flex; gap:6px; align-items:center; min-height:44px; color:var(--journal-accent); font-weight:600 }
+.actionJump:hover { text-decoration:underline }
+.board .quote > p { font:600 clamp(18px,2.4vw,26px)/1.35 "Market Journal Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+.board .assessment .score { border:0; border-radius:10px; padding:10px 14px; background:var(--panel-soft) }
+.board :is(.search,.areaSelect) input, .areaSelect select { border-radius:9px }
+.board .tab { border:0; padding-inline:12px; border-radius:9px }
+.board .tab[aria-current="page"] { background:var(--journal-action) }

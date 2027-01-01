@@ -1,0 +1,23 @@
+FROM boerse-ux-deps:a8f420aaddee09e4 AS builder
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY frontend/package*.json /manifest/
+RUN cmp /manifest/package.json package.json && cmp /manifest/package-lock.json package-lock.json
+COPY frontend ./
+RUN npm run build
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
+
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY frontend/docker-entrypoint.sh /usr/local/bin/boerse-dashboard-frontend-entrypoint
+RUN chmod +x /usr/local/bin/boerse-dashboard-frontend-entrypoint
+
+COPY infra/mini/redirect.cjs /app/redirect.cjs
+EXPOSE 3000
+ENTRYPOINT ["boerse-dashboard-frontend-entrypoint"]
+CMD ["node", "server.js"]

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import Instrument, Universe, UniverseMember, UniverseSymbolMapping
@@ -53,17 +53,26 @@ def upsert_universe_members(
     tickers: list[str],
     metadata: dict | None = None,
     instruments: dict[str, dict] | None = None,
+    effective_on: date | None = None,
 ) -> UniverseStatusRow:
     clean_key = key.strip()
     clean_tickers = list(dict.fromkeys(ticker.strip().upper() for ticker in tickers if ticker.strip()))
     if not clean_key or not clean_tickers:
         raise ValueError("Universe key and tickers are required.")
 
-    today = date.today()
+    today = effective_on or date.today()
     now = datetime.now(UTC)
     try:
         with SessionLocal() as db:
-            universe = db.scalars(select(Universe).where(Universe.key == clean_key)).first()
+            universe = db.scalars(select(Universe).where(Universe.key == clean_key).with_for_update()).first()
+            stored_metadata = (universe.metadata_json or {}) if universe is not None else {}
+            if effective_on is not None and stored_metadata.get("listing_date", "") > today.isoformat():
+                raise ValueError("Ein älteres Börsenverzeichnis darf den aktiven Bestand nicht ersetzen.")
+            if effective_on is not None and any(
+                (metadata or {}).get(key, 0) < stored_metadata.get(key, 0) * 0.90
+                for key in ("nasdaq_count", "nyse_count")
+            ):
+                raise ValueError("Ein Börsenverzeichnis ist auffällig geschrumpft. Der letzte Bestand bleibt aktiv.")
             if universe is None:
                 universe = Universe(
                     key=clean_key,
@@ -119,16 +128,19 @@ def upsert_universe_members(
                                             "classification_source": source_label}
 
             existing = db.scalars(
-                select(UniverseMember).where(UniverseMember.universe_id == universe.id, UniverseMember.valid_to.is_(None))
+                select(UniverseMember).where(UniverseMember.universe_id == universe.id,
+                    or_(UniverseMember.valid_to.is_(None), UniverseMember.valid_from == today))
             ).all()
-            existing_by_ticker = {row.ticker.upper(): row for row in existing}
+            existing_by_ticker = {row.ticker.upper(): row for row in sorted(existing, key=lambda row: row.valid_from)}
             target = set(clean_tickers)
             for row in existing:
-                if row.ticker.upper() not in target:
-                    row.valid_to = today
+                if row.valid_to is None and row.ticker.upper() not in target:
+                    row.valid_to = today - timedelta(days=1)
             for ticker in clean_tickers:
                 row = existing_by_ticker.get(ticker)
-                if row is None or row.valid_to is not None:
+                if row is not None:
+                    row.valid_to = None
+                else:
                     db.add(
                         UniverseMember(
                             universe_id=universe.id,
@@ -180,7 +192,8 @@ def get_universe_status(key: str = "us_common_stocks") -> UniverseStatusRow | No
                 name=universe.name,
                 source=universe.source,
                 member_count=int(member_count or 0),
-                updated_at=latest_created_at,
+                updated_at=datetime.fromisoformat(universe.metadata_json["updated_at"])
+                if (universe.metadata_json or {}).get("updated_at") else latest_created_at,
                 sample_tickers=list(sample),
                 metadata_json=universe.metadata_json or {},
             )

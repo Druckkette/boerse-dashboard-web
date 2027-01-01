@@ -1,5 +1,8 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
 
+
+import { useMember } from "@/components/member";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
 import { Building2, Loader2, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
@@ -10,7 +13,8 @@ import { api } from "@/lib/api/client";
 import type { Institutional13FTrendItem, Job, Tone } from "@/lib/types/api";
 
 export function Institutional13FPanel({ ticker }: { ticker: string }) {
-  const beta = useBetaMode();
+  const member = useMember();
+  const beta = useBetaMode() || !!member;
   const clean = ticker.toUpperCase();
   const queryClient = useQueryClient();
   const [refreshJobId, setRefreshJobId] = useState<string | null>(null);
@@ -18,7 +22,8 @@ export function Institutional13FPanel({ ticker }: { ticker: string }) {
   const query = useQuery({
     queryKey: ["institutional-13f", clean],
     queryFn: () => api.stockInstitutional13F(clean),
-    staleTime: 5 * 60_000
+    staleTime: 60_000,
+    refetchInterval: 60_000
   });
   const refreshJobQuery = useQuery({
     queryKey: ["job", refreshJobId],
@@ -49,6 +54,7 @@ export function Institutional13FPanel({ ticker }: { ticker: string }) {
   });
   const item = query.data?.item;
   const preliminary = query.data?.preliminary;
+  const comparison = preliminary?.matched_comparison;
   const sourceStatus = query.data?.source_status;
   const refreshJob = refreshJobQuery.data;
   const refreshRunning = Boolean(refreshJob && !isTerminalJob(refreshJob));
@@ -109,10 +115,7 @@ export function Institutional13FPanel({ ticker }: { ticker: string }) {
       ) : null}
       {!query.isLoading && !query.isError && !item && (
         <div className="rounded border border-dashed border-[var(--border)] bg-[var(--panel)] p-5 text-sm text-[var(--muted)]">
-          Lade 13F direkt für {clean}. Der Worker nutzt die offiziellen SEC-Datensätze und speichert danach
-          aggregierte Ticker-Trends, sofern der Ticker im aktuellen 13F-Universum gefunden wird. 13F-Trends brauchen
-          ein passendes SEC-CUSIP-Mapping und mindestens zwei vergleichbare Berichtsperioden.
-        </div>
+          Lade 13F direkt für {clean}<GlossaryText text={". Der Worker nutzt die offiziellen SEC-Datensätze und speichert danach aggregierte Ticker-Trends, sofern der Ticker im aktuellen 13F-Universum gefunden wird. 13F-Trends brauchen ein passendes SEC-CUSIP-Mapping und mindestens zwei vergleichbare Berichtsperioden. "} /></div>
       )}
       {item && (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -131,13 +134,55 @@ export function Institutional13FPanel({ ticker }: { ticker: string }) {
             Das Quartal ist noch unvollständig. Diese Teilmenge wird deshalb nicht mit den gesamten
             Halterzahlen des Vorquartals verglichen und fließt nicht in den Trend-Score ein.
           </p>
+          {comparison ? (
+            <div className="mt-4 border-t border-sky-300/20 pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-semibold">Vergleich gleicher Melder · vorläufig</h3>
+                <StatusChip tone={toneForTrend(comparison.trend)}>{trendLabel(comparison.trend)}</StatusChip>
+              </div>
+              <p className="mt-2 text-[var(--muted)]">
+                {number(comparison.matched_holders_count)} Institutionen mit Beständen in {clean} in mindestens
+                einem der beiden Quartale haben für beide Stichtage gemeldet.
+                Ihr Aktienbestand: {compact(comparison.previous_shares)} zum {comparison.previous_period}
+                {" → "}{compact(comparison.current_shares)} zum {preliminary.report_period}
+                {comparison.shares_delta_pct != null ? ` (${pct(comparison.shares_delta_pct)}).` : "."}
+              </p>
+              <p className="mt-2">
+                Bestand erhöht: {number(comparison.increased_count)} · verringert: {number(comparison.decreased_count)}.
+                {" "}Darin neue Positionen: {number(comparison.new_positions_count)} · vollständig aufgelöst: {number(comparison.exited_positions_count)}.
+              </p>
+              <p className="mt-2 text-xs text-[var(--muted)]">
+                Nur Institutionen mit vollständigen Meldungen für beide Quartale werden verglichen.
+                Fehlende Meldungen zählen nicht als Verkäufe. Aktienbestände sind nicht splitbereinigt;
+                Kapitalmaßnahmen können Veränderungen verursachen. Der Vergleich fließt nicht in den Trend-Score ein.
+              </p>
+            </div>
+          ) : (
+            <p className="mt-3 text-[var(--muted)]">Noch kein Vergleich gleicher Melder verfügbar.</p>
+          )}
         </div>
+      )}
+      {(sourceStatus?.refresh_status === "error" || sourceStatus?.refresh_overdue) && (
+        <p className="mt-4 text-sm text-[var(--yellow)]" role="status">
+          {sourceStatus.refresh_overdue
+            ? "Seit mindestens einem Geschäftstag ohne erfolgreichen EDGAR-Abruf."
+            : "Der letzte EDGAR-Abruf ist fehlgeschlagen."}
+          {sourceStatus.last_attempt_at
+            ? ` Letzter Versuch: ${new Date(sourceStatus.last_attempt_at).toLocaleString("de-DE")}.`
+            : ""}
+          {" "}Gespeicherte Meldungen werden weiter angezeigt.
+        </p>
       )}
       {sourceStatus?.checked_at && (
         <p className="mt-4 text-xs text-[var(--muted)]">
-          SEC geprüft: {new Date(sourceStatus.checked_at).toLocaleString("de-DE")}.
+          Letzter erfolgreicher EDGAR-Abruf: {new Date(sourceStatus.checked_at).toLocaleString("de-DE")}.
           {sourceStatus.latest_filing_date ? ` Neueste geladene Einreichung: ${sourceStatus.latest_filing_date}.` : ""}
-          {" "}Berichtsperiode und Veröffentlichungsdatum sind unterschiedliche Zeitpunkte.
+          {sourceStatus.refresh_interval_hours ? ` Automatische Prüfung: ${sourceStatus.refresh_interval_hours === 1 ? "stündlich" : `alle ${sourceStatus.refresh_interval_hours} Stunden`}.` : ""}
+          {sourceStatus.next_check_at ? ` Nächste Prüfung vorgesehen: ${new Date(sourceStatus.next_check_at).toLocaleString("de-DE")}.` : ""}
+          {sourceStatus.daily_index_checked
+            ? ` Tagesindex abgeglichen: ${sourceStatus.daily_index_checked}.`
+            : ""}
+          {sourceStatus.daily_index_error ? " Der Abgleich mit dem Tagesindex war vorübergehend nicht verfügbar." : ""}
         </p>
       )}
       {Boolean(sourceStatus?.excluded_filings_count) && (
@@ -166,7 +211,7 @@ function Metric({
   return (
     <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-xs uppercase text-[var(--muted)]">{label}</div>
+        <div className="text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={label} /></div>
         {positive ? <TrendingUp className="size-4 text-[var(--green)]" /> : negative ? <TrendingDown className="size-4 text-[var(--red)]" /> : null}
       </div>
       <div className="text-xl font-semibold tabular-nums">{value}</div>

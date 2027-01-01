@@ -159,6 +159,13 @@ def analyze_vxx(frame: pd.DataFrame) -> pd.DataFrame:
     return dx
 
 
+def _signal(frame: pd.DataFrame, column: str) -> pd.Series:
+    # Reindexing introduces gaps and can change a boolean series to object.
+    if column not in frame:
+        return pd.Series(False, index=frame.index, dtype=bool)
+    return frame[column].astype("boolean").fillna(False).astype(bool)
+
+
 def _build_dashboard(spx_df: pd.DataFrame, vix_df: pd.DataFrame | None, vxx_df: pd.DataFrame | None) -> pd.DataFrame:
     out = pd.DataFrame(index=spx_df.index.copy())
     out["SPX_Close"] = spx_df["Close"]
@@ -174,9 +181,9 @@ def _build_dashboard(spx_df: pd.DataFrame, vix_df: pd.DataFrame | None, vxx_df: 
         out["VIX_Ret_5d"] = vix.get("Ret_5d")
         out["VIX_PctRank252"] = vix.get("PctRank252")
         out["VIX_Pct_Above_SMA10"] = vix.get("Pct_Above_SMA10")
-        out["VIX_Panic_Overextension"] = vix.get("Panic_Overextension", False).fillna(False)
-        out["VIX_Is_Panic"] = vix.get("Is_Panic", False).fillna(False)
-        out["VIX_Is_Calm"] = vix.get("Is_Calm", False).fillna(False)
+        out["VIX_Panic_Overextension"] = _signal(vix, "Panic_Overextension")
+        out["VIX_Is_Panic"] = _signal(vix, "Is_Panic")
+        out["VIX_Is_Calm"] = _signal(vix, "Is_Calm")
         out["VIX_Regime"] = vix.get("VIX_Regime", pd.Series(index=out.index, dtype=object)).fillna("n/a")
     else:
         out["VIX_Close"] = np.nan
@@ -195,8 +202,8 @@ def _build_dashboard(spx_df: pd.DataFrame, vix_df: pd.DataFrame | None, vxx_df: 
         out["VXX_Close"] = vxx["Close"]
         out["VXX_EMA21"] = vxx.get("EMA21")
         out["VXX_Ret_5d"] = vxx.get("Ret_5d")
-        out["VXX_Stress_Confirmation"] = vxx.get("Stress_Confirmation", False).fillna(False)
-        out["VXX_Carry_Decay"] = vxx.get("Carry_Decay", False).fillna(False)
+        out["VXX_Stress_Confirmation"] = _signal(vxx, "Stress_Confirmation")
+        out["VXX_Carry_Decay"] = _signal(vxx, "Carry_Decay")
         out["VXX_State"] = vxx.get("VXX_State", pd.Series(index=out.index, dtype=object)).fillna("n/a")
     else:
         out["VXX_Close"] = np.nan

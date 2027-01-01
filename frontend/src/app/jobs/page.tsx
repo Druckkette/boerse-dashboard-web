@@ -1,17 +1,22 @@
 "use client";
+import { GlossaryText, GlossaryLabel, GlossaryField } from "@/components/ui/explanation";
+
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CircleDashed, Play, RotateCw, Save, SearchCheck, WandSparkles, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { jobOutcome } from "@/lib/job-status";
 import { StatusChip } from "@/components/ui/status-chip";
 import { OperationStatus } from "@/components/ui/operation-status";
+import { QualityPanel } from "@/components/ui/quality-panel";
 import { ReportWorkStatus } from "@/components/ui/report-work-status";
-import { DataMaintenancePanel } from "@/features/settings/data-maintenance-panel";
+import { useProductUi } from "@/components/ui/ui-mode-provider";
+import { JournalNavigation } from "@/features/market/journal-navigation";
+import { DataDiagnosticsPanel, DataMaintenancePanel } from "@/features/settings/data-maintenance-panel";
 import { api } from "@/lib/api/client";
 import type {
   Job,
-  JobStatus,
   JobType,
   PriceRange,
   SetupStatus,
@@ -19,6 +24,14 @@ import type {
   UniverseSymbolMappingReview,
   UniverseSymbolMappingUpdate
 } from "@/lib/types/api";
+
+const sections = [
+  { href: "#system-status", label: "Systemstatus" },
+  { href: "#quellenpruefung", label: "Quellenprüfung" },
+  { href: "#data-quality", label: "Datenqualität" },
+  { href: "#marktdaten", label: "Marktdaten aktualisieren" },
+  { href: "#job-verlauf", label: "Letzte Jobs" },
+] as const;
 
 const jobTypes: { type: JobType; label: string; description: string }[] = [
   { type: "smart_refresh_market_data", label: "Alles smart aktualisieren", description: "Prüfen und nur fehlende/veraltete Daten aktualisieren" },
@@ -44,15 +57,6 @@ const pricePresetHelp: Record<PricePreset, string> = {
   volatility: "Nur SPY, VIX und VXX. Reicht für Volatilitätskarten, aber nicht für Marktbreite/RS.",
   sector: "Nur SPDR-Sektor-ETFs. Reicht für Sektorrotation, aber nicht für Aktien-Rankings.",
   custom: "Nur die manuell eingetragenen Ticker plus Benchmark/Volatility-Hilfsticker."
-};
-
-const statusTone: Record<JobStatus, "good" | "neutral" | "warning" | "bad"> = {
-  queued: "neutral",
-  running: "warning",
-  done: "good",
-  failed: "bad",
-  skipped: "neutral",
-  cancelled: "neutral"
 };
 
 type PricePreset = "all" | "stored_universe" | "market_core" | "volatility" | "sector" | "custom";
@@ -116,7 +120,7 @@ function UniverseStatusPanel({
             <h2 className="text-base font-semibold">Aktienuniversum</h2>
             <StatusChip tone={source === "nasdaq_trader" ? "good" : "warning"}>{source}</StatusChip>
             <StatusChip tone={memberCount > 100 ? "good" : "neutral"}>{memberCount.toLocaleString("de-DE")} Ticker</StatusChip>
-            {latestJob && <StatusChip tone={statusTone[latestJob.status]}>{jobStatusLabel(latestJob.status)}</StatusChip>}
+            {latestJob && <JobBadge job={latestJob} />}
           </div>
           <div className="mt-1 text-sm text-[var(--muted)]">
             {updatedAt ? `Aktualisiert ${new Date(updatedAt).toLocaleString("de-DE")}` : "Noch kein gespeichertes Live-Universe."}
@@ -438,7 +442,7 @@ function YahooDiagnosticsPanel({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold">Yahoo-Diagnose & Auto-Rescue</h2>
-            {latestJob ? <StatusChip tone={statusTone[latestJob.status]}>{jobStatusLabel(latestJob.status)}</StatusChip> : null}
+            {latestJob ? <JobBadge job={latestJob} /> : null}
             {failedTickers.length ? (
               <StatusChip tone="warning">{failedTickers.length.toLocaleString("de-DE")} Preisfehler</StatusChip>
             ) : (
@@ -543,7 +547,16 @@ function YahooDiagnosticsPanel({
   );
 }
 
+import {usePathname} from "next/navigation";
+import {MemberJobs,useMember} from "@/components/member";
 export default function JobsPage() {
+  const member=useMember();
+  const path=usePathname();
+  if (path==="/admin/jobs") return member?.is_admin ? <SystemJobs/> : null;
+  return member ? <PersonalJobs/> : <SystemJobs/>;
+}
+function SystemJobs() {
+  const product = useProductUi();
   const queryClient = useQueryClient();
   const [selectedType, setSelectedType] = useState<JobType>("bootstrap_market_data");
   const [startingType, setStartingType] = useState<JobType | null>(null);
@@ -572,7 +585,9 @@ export default function JobsPage() {
   const jobs = data ?? [];
   const activeJobs = jobs.filter(isActiveJob);
   const activeJob = activeJobs[0];
-  const visibleJobs = mergeJobs(activeJobs, jobs.filter((job) => !isActiveJob(job)).slice(0, 3));
+  const recentJobs = jobs.filter((job) => !isActiveJob(job));
+  const visibleJobs = mergeJobs(activeJobs, mergeJobs(recentJobs.slice(0, 6),
+    recentJobs.filter(job => job.status === "failed" || job.result.partial || job.result.failed).slice(0, 6)));
   const latestUniverseJob = latestJobForType(jobs, "refresh_universe");
   const latestYahooDiagnosticsJob = latestJobForType(jobs, "yahoo_symbol_diagnostics");
   const latestYahooRescueJob = latestJobForType(jobs, "yahoo_symbol_rescue");
@@ -627,6 +642,7 @@ export default function JobsPage() {
 
   return (
     <div className="space-y-4">
+      {product && <JournalNavigation label="Daten & System Bereiche" links={sections} />}
       <div className="flex items-center justify-end">
         <button
           className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#d8e1ea] bg-white px-3 text-sm font-medium text-[#172033] transition hover:border-[#0f766e]"
@@ -640,6 +656,7 @@ export default function JobsPage() {
 
       <DataMaintenancePanel />
       <OperationStatus />
+      <QualityPanel />
       <ReportWorkStatus />
       <JobsSetupStatusPanel
         activeJob={activeJob}
@@ -658,13 +675,15 @@ export default function JobsPage() {
         }}
       />
 
-      <MarketDataAssistantPanel
-        activeJob={activeJob}
-        config={bootstrapConfig}
-        jobs={jobs}
-        onStart={(type, payload) => startMutation.mutate({ type, payload })}
-        startingType={startingType}
-      />
+      <div id="marktdaten">
+        <MarketDataAssistantPanel
+          activeJob={activeJob}
+          config={bootstrapConfig}
+          jobs={jobs}
+          onStart={(type, payload) => startMutation.mutate({ type, payload })}
+          startingType={startingType}
+        />
+      </div>
 
       <details className="rounded border border-[var(--border)] bg-[var(--panel)] p-5">
         <summary className="cursor-pointer text-base font-semibold text-[var(--text)]">
@@ -743,7 +762,7 @@ export default function JobsPage() {
         </div>
         <div className="grid gap-3 lg:grid-cols-[1fr_auto]">
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
-            {jobTypes.map((item) => (
+            {jobTypes.filter(item=>item.type!=="position_atr_monitor").map((item) => (
               <button
                 key={item.type}
                 className={[
@@ -779,10 +798,7 @@ export default function JobsPage() {
         <details className="mt-3 rounded border border-[var(--border)] bg-[var(--panel)] p-3 text-sm">
           <summary className="cursor-pointer text-[var(--text)]">Default-Einstellungen für diesen manuellen Start</summary>
           <p className="mt-2 leading-6 text-[var(--muted)]">
-            Diese Werte sind unabhängig von den Hauptbuttons. Für Marktbreite und RS wird das volle gespeicherte
-            US-Common-Stocks-Universum verwendet. 13F wird im Smart-Refresh nur bei fehlenden oder veralteten
-            Quartalsdaten gestartet.
-          </p>
+            <GlossaryText text={" Diese Werte sind unabhängig von den Hauptbuttons. Für Marktbreite und RS wird das volle gespeicherte US-Common-Stocks-Universum verwendet. 13F wird im Smart-Refresh nur bei fehlenden oder veralteten Quartalsdaten gestartet. "} /></p>
           <pre className="mt-3 max-h-44 overflow-auto rounded border border-[var(--border)] bg-[var(--panel)] p-3 text-xs text-[var(--text)]">
             {JSON.stringify(defaultPayloadForJob(selectedType), null, 2)}
           </pre>
@@ -794,7 +810,7 @@ export default function JobsPage() {
         )}
       </details>
 
-      <div className="space-y-3">
+      <div id="job-verlauf" className="space-y-3">
         <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
           <div>
             <h2 className="text-base font-semibold">Letzte Jobs</h2>
@@ -970,14 +986,10 @@ function MarketDataAssistantPanel({
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">Marktdaten-Assistent</h2>
             <StatusChip tone={activeJob ? "warning" : "good"}>{activeJob ? `läuft: ${activeJob.job_type}` : "bereit"}</StatusChip>
-            {latestAssistantJob && <StatusChip tone={statusTone[latestAssistantJob.status]}>{jobStatusLabel(latestAssistantJob.status)}</StatusChip>}
+            {latestAssistantJob && <JobBadge job={latestAssistantJob} />}
           </div>
           <p className="text-sm leading-6 text-[var(--muted)]">
-            Für die Marktampel braucht die App ein gespeichertes US-Aktienuniversum, Kursdaten, Marktbreite und RS-Ratings.
-            Alles smart aktualisieren prüft zuerst die Datenlage und aktualisiert nur fehlende oder veraltete Teile,
-            inklusive 13F/SEC-Trends, wenn sie fehlen oder veraltet sind.
-            Geplante Smart-Refreshes laufen automatisch um 16:00 und 22:30 Uhr deutscher Zeit und erzwingen den Market-Refresh-Pfad.
-          </p>
+            <GlossaryText text={" Für die Marktampel braucht die App ein gespeichertes US-Aktienuniversum, Kursdaten, Marktbreite und RS-Ratings. Alles smart aktualisieren prüft zuerst die Datenlage und aktualisiert nur fehlende oder veraltete Teile, inklusive 13F/SEC-Trends, wenn sie fehlen oder veraltet sind. Geplante Smart-Refreshes laufen automatisch um 16:00 und 22:30 Uhr deutscher Zeit und erzwingen den Market-Refresh-Pfad. "} /></p>
           <div className="mt-3 grid gap-2 text-xs text-[var(--muted)] md:grid-cols-4">
             <span>Universe: US Common Stocks</span>
             <span>Limit: {config.storedUniverseLimit.toLocaleString("de-DE")} Ticker</span>
@@ -1022,7 +1034,7 @@ function MarketDataAssistantPanel({
               <div className="text-sm font-medium">{latestAssistantJob.current_step}</div>
               <div className="mt-1 text-xs text-[var(--muted)]">{latestAssistantJob.message || "Noch keine Detailmeldung."}</div>
             </div>
-            <StatusChip tone={statusTone[latestAssistantJob.status]}>{latestAssistantJob.progress}%</StatusChip>
+            <StatusChip tone={jobOutcome(latestAssistantJob).tone}>{latestAssistantJob.progress}%</StatusChip>
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--teal-soft)]">
             <div className="h-full rounded-full bg-emerald-300" style={{ width: `${latestAssistantJob.progress}%` }} />
@@ -1142,7 +1154,7 @@ function RefreshSequence({
           </div>
         </label>
         <label className="rounded border border-[var(--border)] bg-[var(--panel)] p-3 text-sm">
-          <span className="text-xs uppercase text-[var(--muted)]">RS Benchmark</span>
+          <span className="text-xs uppercase text-[var(--muted)]"><GlossaryText text={"RS Benchmark"} /></span>
           <input
             className="mt-2 w-full rounded border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm uppercase outline-none transition focus:border-emerald-300/70"
             value={config.rsBenchmarkTicker}
@@ -1159,7 +1171,7 @@ function RefreshSequence({
       <div className="grid gap-3 xl:grid-cols-5">
         {refreshSequence.map((step) => {
           const latest = latestJobForType(jobs, step.type);
-          const done = latest?.status === "done";
+          const done = latest && jobOutcome(latest).tone === "good";
           const running = latest?.status === "running" || latest?.status === "queued";
           const disabled = Boolean(activeJob) || startingType === step.type || running || step.disabled;
           return (
@@ -1172,8 +1184,8 @@ function RefreshSequence({
                 {done ? <CheckCircle2 size={18} className="text-[var(--green)]" /> : <CircleDashed size={18} className="text-[var(--muted)]" />}
               </div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <StatusChip tone={latest ? statusTone[latest.status] : "neutral"}>
-                  {latest?.status ?? "nie gelaufen"}
+                <StatusChip tone={latest ? jobOutcome(latest).tone : "neutral"}>
+                  {latest ? jobOutcome(latest).label : "nie gelaufen"}
                 </StatusChip>
                 {latest?.finished_at && (
                   <span className="text-xs text-[var(--muted)]">{formatDate(latest.finished_at)}</span>
@@ -1213,16 +1225,13 @@ function BootstrapExplanation({ config }: { config: MarketDataBootstrapConfig })
           <span>Range: {config.priceRange}</span>
           <span>Universe-Limit: {config.storedUniverseLimit.toLocaleString("de-DE")} Ticker</span>
           <span>Breadth: {config.breadthLookbackDays.toLocaleString("de-DE")} Tage</span>
-          <span>RS: {config.rsLookbackDays.toLocaleString("de-DE")} Tage gegen {normalizeTicker(config.rsBenchmarkTicker) || "SPY"}</span>
+          <span><GlossaryText text={"RS: "} />{config.rsLookbackDays.toLocaleString("de-DE")} Tage gegen {normalizeTicker(config.rsBenchmarkTicker) || "SPY"}</span>
         </div>
       </div>
       <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-4">
         <h3 className="text-sm font-semibold">Initialisierung auf der NAS</h3>
         <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-          Für den ersten Start: Market Prices, danach Market Breadth, danach RS Ratings. Fundamentals und
-          Positionsmonitor sind optional und können später laufen. Auf der DS220+ wird nur ein schwerer Job gleichzeitig
-          gestartet.
-        </p>
+          <GlossaryText text={" Für den ersten Start: Market Prices, danach Market Breadth, danach RS Ratings. Fundamentals und Positionsmonitor sind optional und können später laufen. Auf der DS220+ wird nur ein schwerer Job gleichzeitig gestartet. "} /></p>
       </div>
     </div>
   );
@@ -1244,8 +1253,8 @@ function NumberField({
   value: number;
 }) {
   return (
-    <label className="rounded border border-[var(--border)] bg-[var(--panel)] p-3 text-sm">
-      <span className="text-xs uppercase text-[var(--muted)]">{label}</span>
+    <GlossaryField label={label} className="rounded border border-[var(--border)] bg-[var(--panel)] p-3 text-sm"
+      labelClassName="text-xs uppercase text-[var(--muted)]">
       <div className="mt-2 flex items-center gap-2">
         <input
           className="w-full rounded border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm tabular-nums outline-none transition focus:border-emerald-300/70"
@@ -1257,18 +1266,24 @@ function NumberField({
         />
         <span className="text-xs text-[var(--muted)]">{suffix}</span>
       </div>
-    </label>
+    </GlossaryField>
   );
+}
+
+function JobBadge({ job }: { job: Job }) {
+  const { tone, label } = jobOutcome(job);
+  return <StatusChip tone={tone}>{label}</StatusChip>;
 }
 
 function JobRow({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void }) {
   const canCancel = job.status === "queued" || job.status === "running";
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailQuery = useQuery({
-    queryKey: ["job", job.job_id],
+    queryKey: ["job", job.job_id, job.status, job.finished_at],
     queryFn: () => api.job(job.job_id),
     enabled: detailsOpen,
-    staleTime: 30_000
+    refetchInterval: detailsOpen && canCancel ? 5000 : false,
+    staleTime: 0
   });
   const detailedJob = detailQuery.data ?? job;
   return (
@@ -1277,9 +1292,15 @@ function JobRow({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold">{job.job_type}</h2>
-            <StatusChip tone={statusTone[job.status]}>{jobStatusLabel(job.status)}</StatusChip>
+            <JobBadge job={job} />
           </div>
-          <div className="mt-1 text-sm text-[var(--muted)]">{job.current_step || job.message}</div>
+          <div className="mt-1 text-sm text-[var(--muted)]">{job.current_step}</div>
+          {job.message && job.message !== job.current_step && <p className="mt-1 text-sm">{job.message}</p>}
+          {job.error_message && <p role="alert" className="mt-1 text-sm text-red-700">{job.error_message}</p>}
+          {job.result.processed != null && <p className="text-xs">Bearbeitet {String(job.result.processed)} · Erfolgreich {String(job.result.completed ?? 0)} · Fehler {String(job.result.failed ?? 0)} · Wartend {String(job.result.waiting_source ?? 0)}</p>}
+          {typeof job.result.provider_pause_until === "string" && <p className="text-xs">Abrufpause bis {formatDate(job.result.provider_pause_until)}</p>}
+          {typeof job.result.next_source_check === "string" && <p className="text-xs">Nächste Quellenprüfung {formatDate(job.result.next_source_check)}</p>}
+          {typeof job.result.retry_at === "string" && <p className="text-xs">Nächster Versuch {formatDate(job.result.retry_at)}</p>}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--muted)]">
             <span>{job.job_id}</span>
             <span>requested by {job.requested_by}</span>
@@ -1293,14 +1314,14 @@ function JobRow({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void
             onClick={() => onCancel(job.job_id)}
           >
             <XCircle size={15} />
-            Cancel
+            Abbrechen
           </button>
         )}
       </div>
 
       <div className="mt-4 h-2 overflow-hidden rounded bg-[var(--panel)]">
         <div
-          className={job.status === "failed" ? "h-2 rounded bg-rose-300" : "h-2 rounded bg-emerald-300"}
+          className={job.status === "failed" ? "h-2 rounded bg-rose-300" : job.result.partial || job.result.waiting_source ? "h-2 rounded bg-amber-400" : "h-2 rounded bg-emerald-300"}
           style={{ width: `${job.progress}%` }}
         />
       </div>
@@ -1336,7 +1357,7 @@ function JobRow({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void
 function JsonBlock({ title, value }: { title: string; value: Record<string, unknown> }) {
   return (
     <div>
-      <div className="mb-1 text-xs uppercase text-[var(--muted)]">{title}</div>
+      <div className="mb-1 text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={title} /></div>
       <pre className="max-h-44 overflow-auto rounded border border-[var(--border)] bg-[var(--panel)] p-3 text-xs text-[var(--text)]">
         {JSON.stringify(value, null, 2)}
       </pre>
@@ -1690,10 +1711,18 @@ function shortSetupStatus(status: SetupStep["status"]) {
   return "fehler";
 }
 
-function jobStatusLabel(status: JobStatus) {
-  return ({ queued: "Wartet", running: "Läuft", done: "Abgeschlossen", failed: "Fehlgeschlagen", skipped: "Übersprungen", cancelled: "Abgebrochen" } as const)[status];
-}
-
 function setupOverallLabel(status: SetupStatus["status"]) {
   return ({ ready: "Bereit", running: "Läuft", blocked: "Blockiert", incomplete: "Unvollständig", error: "Fehler" } as Record<string, string>)[status] ?? status;
+}
+
+function ManagementLink(){
+  return useMember()?.is_admin?<a className="inline-block rounded-lg border px-3 py-2 text-sm font-semibold text-teal-800" href="/admin/jobs">Zentrale Aufträge verwalten →</a>:null;
+}
+function PersonalJobs(){
+  const diagnostics=useQuery({queryKey:["data-diagnostics"],queryFn:api.dataDiagnostics,staleTime:60000});
+  return <div className="space-y-4">
+    <MemberJobs/>
+    <ManagementLink/>
+    <DataDiagnosticsPanel data={diagnostics.data} isLoading={diagnostics.isLoading} startingKey={null} onRefresh={()=>void diagnostics.refetch()}/>
+  </div>;
 }

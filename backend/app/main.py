@@ -27,6 +27,8 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    from app.repositories.jobs import JobStoreUnavailable
+    from fastapi.responses import JSONResponse
     settings = get_settings()
     app = FastAPI(
         title="Boerse Dashboard Web API",
@@ -56,6 +58,10 @@ def create_app() -> FastAPI:
         access_log_enabled=settings.api_access_log_enabled,
     )
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    @app.exception_handler(JobStoreUnavailable)
+    async def unavailable(_request, exc):
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
     return app
 
 

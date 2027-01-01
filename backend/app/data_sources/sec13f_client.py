@@ -156,17 +156,12 @@ def build_institutional_13f_payload(
         raise RuntimeError("13F refresh requires at least one ticker in the universe.")
 
     effective_dataset_count = max(2, min(6, int(dataset_count or 2)))
-    _emit(progress, 8, "SEC Dataset-Liste laden", "SEC Form-13F-Datensaetze werden gesucht.", {})
-    dataset_links = list_sec_13f_datasets(sec_user_agent=sec_user_agent)[:effective_dataset_count]
-
-    _emit(
-        progress,
-        15,
-        "SEC ZIP-Dateien laden",
-        f"{len(dataset_links)} SEC-Datensaetze werden aus Cache oder Netzwerk geladen.",
-        {"dataset_count": len(dataset_links)},
-    )
-    zip_paths = [download_dataset(link, cache_dir, sec_user_agent=sec_user_agent) for link in dataset_links]
+    # Refresh the local comparison baseline through the separate archive job.
+    # An unavailable catalogue or archive must not block EDGAR reporting.
+    dataset_links = cached_sec_13f_datasets(cache_dir)[:effective_dataset_count]
+    if len(dataset_links) < 2:
+        raise RuntimeError("Mindestens zwei lokale SEC-Sammelarchive für den 13F-Vergleich erforderlich.")
+    zip_paths = [cache_dir / link.filename for link in dataset_links]
     submission_indexes = [load_submission_index(path) for path in zip_paths]
     bulk_submissions = pd.concat(submission_indexes, ignore_index=True)
     periods = sorted({day.isoformat() for day in bulk_submissions["period_date"]}, reverse=True)
@@ -186,7 +181,11 @@ def build_institutional_13f_payload(
     )
     zip_paths.append(live_path)
     submission_indexes.append(load_submission_index(live_path))
-    records = fetch_sec_company_symbol_records(tickers, sec_user_agent=sec_user_agent)
+    try:
+        symbol_cache = json.loads((cache_dir / "sec-symbols.json").read_text())
+        records = [SymbolRecord(**row) for row in symbol_cache if row["ticker"] in tickers]
+    except (OSError, ValueError, KeyError, TypeError):
+        records = []
     records.extend(record for record in (symbol_aliases or []) if record.ticker in tickers)
     fingerprint = hashlib.sha256(json.dumps({
         "artifacts": [(str(path), path.stat().st_size, path.stat().st_mtime_ns) for path in zip_paths],
@@ -270,10 +269,20 @@ def build_institutional_13f_payload(
     preliminary_reports = {}
     if early_periods:
         latest_early = max(early_periods)
+        comparisons = matched_manager_comparisons(
+            holdings, mapping, submission_indexes, latest_early, current_period,
+        )
         for row in _dataframe_records(ticker_agg[ticker_agg["period"] == latest_early]):
             preliminary_reports[row["ticker"]] = {"report_period": latest_early,
                 "holder_count": row["holder_count"], "total_shares": row["total_shares"],
                 "total_value_usd": row["total_value_usd"], "latest_filing_date": source_status["latest_filing_date"]}
+        for ticker, comparison in comparisons.items():
+            # Retain exits even when no reporting institution still holds the stock.
+            report = preliminary_reports.setdefault(ticker, {
+                "report_period": latest_early, "holder_count": 0, "total_shares": 0,
+                "total_value_usd": 0, "latest_filing_date": source_status["latest_filing_date"],
+            })
+            report["matched_comparison"] = comparison
     payload, rows = build_outputs(ticker_agg, mapping, holdings, current_period, previous_period, metadata)
     unmatched_enriched = enrich_unmatched_cusips(unmatched, holdings, current_period)
     _emit(
@@ -335,6 +344,32 @@ def list_sec_13f_datasets(*, sec_user_agent: str = "") -> list[DatasetLink]:
     if not links:
         raise RuntimeError("No SEC 13F data set links found.")
     return links
+
+
+def cached_sec_13f_datasets(cache_dir: Path) -> list[DatasetLink]:
+    links = [
+        DatasetLink(label=path.stem, url=path.name)
+        for path in cache_dir.glob("*_form13f.zip")
+        if zipfile.is_zipfile(path)
+    ]
+    return sorted(
+        (link for link in links if link.sort_key != (0, 0, 0)),
+        key=lambda link: link.sort_key,
+        reverse=True,
+    )
+
+
+def sync_sec_13f_archives(cache_dir: Path, *, sec_user_agent: str) -> dict:
+    links = list_sec_13f_datasets(sec_user_agent=sec_user_agent)[:2]
+    for link in reversed(links):
+        download_dataset(link, cache_dir, sec_user_agent=sec_user_agent)
+    records = fetch_sec_company_symbol_records(set(), sec_user_agent=sec_user_agent)
+    if records:
+        with tempfile.NamedTemporaryFile("w", delete=False, dir=cache_dir) as handle:
+            json.dump([asdict(record) for record in records], handle)
+            temporary = Path(handle.name)
+        temporary.replace(cache_dir / "sec-symbols.json")
+    return {"ok": True, "records_written": 0, "archive_count": len(links)}
 
 
 def dataset_sort_key(label: str, url: str) -> tuple[int, int, int]:
@@ -402,6 +437,8 @@ def download_dataset(link: DatasetLink, cache_dir: Path, *, sec_user_agent: str 
             if digest(target) == digest(tmp_path):
                 tmp_path.unlink()
                 return target
+        if not zipfile.is_zipfile(tmp_path):
+            raise ValueError(f"Invalid SEC dataset ZIP: {link.filename}")
         tmp_path.replace(target)
         return target
     except Exception:
@@ -750,6 +787,65 @@ def aggregate_by_ticker(
         total_value_usd=("value_usd", "sum"),
         total_shares=("shares", "sum"),
     )
+
+
+def matched_manager_comparisons(
+    holdings: pd.DataFrame, mapping: pd.DataFrame, submission_indexes: list[pd.DataFrame],
+    current_period: str, previous_period: str,
+) -> dict[str, dict]:
+    """Compare the same full-report filers, including new positions and exits.
+
+    A manager's absence from a stock means zero only after a complete original
+    or restatement for that quarter. An orphan NEW HOLDINGS amendment is not a
+    complete portfolio and cannot establish a comparable reporting cohort.
+    """
+    from app.data_sources.sec13f_live import effective_submissions
+
+    if mapping.empty:
+        return {}
+    effective = effective_submissions([
+        frame[frame["period_date"].map(lambda day: day.isoformat()).isin([current_period, previous_period])]
+        for frame in submission_indexes
+    ])
+    full = effective[(effective["SUBMISSIONTYPE"] == "13F-HR") |
+                     (effective.get("AMENDMENTTYPE", pd.Series("", index=effective.index)) == "RESTATEMENT")]
+    managers = {
+        period: set(full.loc[full["period_date"].map(lambda day: day.isoformat()) == period, "CIK"])
+        for period in (current_period, previous_period)
+    }
+    cohort = managers[current_period] & managers[previous_period]
+    if not cohort:
+        return {}
+    selected = holdings[holdings["CIK"].isin(cohort) &
+                        holdings["period"].isin([current_period, previous_period])]
+    mapped = selected.merge(mapping[["cusip", "ticker"]], left_on="CUSIP", right_on="cusip", how="inner")
+    if mapped.empty:
+        return {}
+    grouped = mapped.groupby(["period", "ticker", "CIK"], as_index=False)["shares"].sum()
+    current = grouped[grouped["period"] == current_period].set_index(["ticker", "CIK"])["shares"]
+    previous = grouped[grouped["period"] == previous_period].set_index(["ticker", "CIK"])["shares"]
+    pairs = pd.concat([current.rename("current"), previous.rename("previous")], axis=1).fillna(0)
+    result = {}
+    for ticker, rows in pairs.groupby(level="ticker"):
+        cur, prev = rows["current"], rows["previous"]
+        active = (cur > 0) | (prev > 0)
+        if not active.any():
+            continue
+        cur, prev = cur[active], prev[active]
+        current_shares, previous_shares = float(cur.sum()), float(prev.sum())
+        delta = current_shares - previous_shares
+        result[str(ticker)] = {
+            "previous_period": previous_period, "reporting_managers_count": len(cohort),
+            "matched_holders_count": int(active.sum()),
+            "current_holder_count": int((cur > 0).sum()), "previous_holder_count": int((prev > 0).sum()),
+            "current_shares": current_shares, "previous_shares": previous_shares,
+            "shares_delta_pct": pct_delta(current_shares, previous_shares),
+            "increased_count": int((cur > prev).sum()), "decreased_count": int((cur < prev).sum()),
+            "new_positions_count": int(((cur > 0) & (prev == 0)).sum()),
+            "exited_positions_count": int(((cur == 0) & (prev > 0)).sum()),
+            "trend": "positive" if delta > 0 else "negative" if delta < 0 else "neutral",
+        }
+    return result
 
 
 def build_outputs(

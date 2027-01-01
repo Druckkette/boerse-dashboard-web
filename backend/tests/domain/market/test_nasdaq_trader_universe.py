@@ -4,9 +4,19 @@ import json
 from pathlib import Path
 
 from app.data_sources.nasdaq_trader import parse_nasdaq_listed_text, parse_otherlisted_text
+
+
 from app.domain.stocks.instrument_type import classify_instrument
 from app.repositories import universes as universe_repository
 from app.services.universes import get_universe_symbol_mappings, resolve_universe_price_symbols
+
+
+def test_listing_creation_date_is_read_from_official_footer():
+    from datetime import date
+    from app.data_sources.nasdaq_trader import _listing_date
+
+    assert _listing_date("Symbol|Security Name\r\nFile Creation Time: 1106202618:01|||||||\r\n") == date(2026, 11, 6)
+    assert _listing_date("File Creation Time: 1399202618:01||") is None
 
 
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "market" / "universe"

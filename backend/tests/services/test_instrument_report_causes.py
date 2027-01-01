@@ -294,14 +294,14 @@ def test_normal_us_filer_has_four_complete_comparison_histories():
     assert not _missing_required_history_keys({**enriched.metadata, "instrument_type": "operating_company"})
 
 
-def test_sec_429_stops_yahoo_and_fmp(monkeypatch):
+def test_sec_429_does_not_block_independent_providers(monkeypatch):
     monkeypatch.setattr(client, "fetch_quarterly_sec_companyfacts", lambda *a, **k: (None, "SEC rate_limited: HTTP 429"))
-    monkeypatch.setattr(client, "fetch_yfinance_statement_history", lambda *a: pytest.fail("Yahoo called"))
-    monkeypatch.setattr(client, "fetch_quarterly_fmp", lambda *a, **k: pytest.fail("FMP called"))
+    monkeypatch.setattr(client, "fetch_yfinance_statement_history", lambda *a: (None, "no data"))
+    monkeypatch.setattr(client, "fetch_quarterly_fmp", lambda *a, **k: (None, "no data"))
     monkeypatch.setattr(client, "record_provider_event", lambda *a, **k: None)
     result = client.fetch_fundamental_enrichment("USCO", sec_user_agent="agent", fmp_api_key="key")
     assert result.metadata["reason_code"] == "provider_rate_limited"
-    assert result.metadata["fallbacks_used"] == []
+    assert result.metadata["fallbacks_used"] == ["yfinance", "fmp"]
 
 
 def test_export_explains_non_applicable_instrument():

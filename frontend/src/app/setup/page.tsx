@@ -1,5 +1,8 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
 
+
+import { freshnessStatusLabel } from "@/lib/freshness-label";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -17,12 +20,23 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { useMember } from "@/components/member";
 import { StatusChip } from "@/components/ui/status-chip";
+import { useProductUi } from "@/components/ui/ui-mode-provider";
+import { JournalNavigation } from "@/features/market/journal-navigation";
 import { RuntimeConfigPanel } from "@/features/setup/runtime-config-panel";
 import { api } from "@/lib/api/client";
 import type { Job, ServiceFreshness, SetupStep } from "@/lib/types/api";
 
+const sections = [
+  { href: "#konfiguration", label: "Konfiguration" },
+  { href: "#setup-schritte", label: "Setup-Schritte" },
+  { href: "#naechste-aktion", label: "Nächste Aktion" },
+] as const;
+
 export default function SetupPage() {
+  const central = useMember()?.is_admin;
+  const product = useProductUi();
   const queryClient = useQueryClient();
   const [freshnessOpen, setFreshnessOpen] = useState(false);
   const setup = useQuery({
@@ -78,14 +92,12 @@ export default function SetupPage() {
       <section className="rounded-[14px] border border-[#e3e8ef] bg-white px-4 py-3 shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#172033]">
-              <Rocket size={18} />
+            <h2 className="flex items-center gap-2 text-base font-semibold text-[#172033]">
+              <Rocket size={18} aria-hidden="true" />
               Erstinstallation
-            </div>
+            </h2>
             <p className="mt-0.5 max-w-3xl text-xs leading-5 text-[#687386]">
-              Erststart ohne Shell-Befehle: Depot importieren, Kursdaten laden, Marktanalyse vorbereiten,
-              RS-Ratings berechnen und den ATR-Monitor anstoßen.
-            </p>
+              <GlossaryText text={" Erststart ohne Shell-Befehle: Depot importieren, Kursdaten laden, Marktanalyse vorbereiten, RS-Ratings berechnen und den ATR-Monitor anstoßen. "} /></p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip tone={setup.data ? toneForOverall(setup.data.status) : "neutral"}>
@@ -103,10 +115,16 @@ export default function SetupPage() {
         </div>
       </section>
 
-      <RuntimeConfigPanel />
+      {product && <JournalNavigation label="Setup Bereiche" links={sections} />}
+      <div id="konfiguration">{central ?
+        <div className="flex flex-wrap gap-3">
+          <Link className="app-button" href="/admin/sources">Datenquellen & API →</Link>
+          <Link className="app-button" href="/admin/operations">Datenbank & Betrieb →</Link>
+        </div>
+        : <RuntimeConfigPanel />}</div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-        <section className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <section id="setup-schritte" aria-label="Setup-Schritte" className="space-y-4">
           {setup.isLoading && (
             <div className="rounded border border-[var(--border)] bg-[var(--panel)] p-5 text-sm text-[var(--muted)]">
               Setup-Status lädt...
@@ -132,7 +150,7 @@ export default function SetupPage() {
         </section>
 
         <aside className="space-y-4">
-          <section className="rounded border border-[var(--border)] bg-[var(--panel)] p-5">
+          <section id="naechste-aktion" className="rounded border border-[var(--border)] bg-[var(--panel)] p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold">Nächste Aktion</h2>
@@ -204,8 +222,8 @@ export default function SetupPage() {
             <h2 className="text-base font-semibold">Direkte Ziele</h2>
             <div className="mt-4 grid gap-2">
               <QuickLink href="/portfolio/imports" icon={<Upload size={16} />} label="Depot importieren" />
-              <QuickLink href="/jobs" icon={<DatabaseZap size={16} />} label="Jobs öffnen" />
-              <QuickLink href="/settings" icon={<ServerCog size={16} />} label="Systemstatus prüfen" />
+              <QuickLink href="/admin/jobs" icon={<DatabaseZap size={16} />} label="Jobs öffnen" />
+              <QuickLink href="/admin" icon={<ServerCog size={16} />} label="Systemstatus prüfen" />
             </div>
           </section>
 
@@ -349,7 +367,7 @@ function StepAction({
           "inline-flex items-center justify-center gap-2 rounded border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm transition hover:border-emerald-300/60",
           compact ? "w-full" : "min-w-40"
         ].join(" ")}
-        href={step.href}
+        href={step.href.replace(/^\/(jobs|setup)\b/, "/admin/$1").replace(/^\/settings\b/, "/admin")}
       >
         {step.key === "portfolio" ? <Upload size={15} /> : <CircleAlert size={15} />}
         {actionLabel}
@@ -404,7 +422,7 @@ function InfoRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3 last:border-b-0">
-      <span className="text-[var(--muted)]">{label}</span>
+      <span className="text-[var(--muted)]"><GlossaryLabel text={label} /></span>
       <StatusChip tone={tone}>{value}</StatusChip>
     </div>
   );
@@ -432,8 +450,7 @@ function JobFreshnessPanel({
         <div>
           <h2 className="text-base font-semibold">Job Freshness</h2>
           <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
-            Datenstand von Kursdaten, Marktanalyse, RS, 13F und Positionsmonitor.
-          </p>
+            <GlossaryText text={" Datenstand von Kursdaten, Marktanalyse, RS, 13F und Positionsmonitor. "} /></p>
         </div>
         {isOpen && services.length > 0 ? (
           <StatusChip tone={staleCount === 0 ? "good" : "warning"}>
@@ -475,7 +492,7 @@ function JobFreshnessPanel({
                   <div className="text-xs text-[var(--muted)]">Stand {service.as_of || "n/a"}</div>
                   {service.detail ? <div className="mt-1 text-xs leading-5 text-[var(--muted)]">{service.detail}</div> : null}
                 </div>
-                <StatusChip tone={freshnessTone(service.status)}>{service.status}</StatusChip>
+                <StatusChip tone={freshnessTone(service.status)}>{freshnessStatusLabel(service)}</StatusChip>
               </div>
             ))
           )}
@@ -492,7 +509,7 @@ function freshnessLabel(name: string) {
     trend_benchmark: "Trend-Ampel Benchmark",
     market_breadth: "Marktbreite",
     relative_strength: "Relative Stärke",
-    fundamentals_tracked: "Fundamentaldaten",
+    fundamentals_tracked: "Fundamentaldaten · Persönlicher Prüfumfang",
     earnings_calendar: "Earnings-Kalender",
     institutional_13f: "13F/SEC Trends",
     sell_ranking: "Positionsmonitor"

@@ -39,4 +39,4 @@ def test_missing_ampel_preserves_selected_logic():
     assert response.logic == "ibd"
     assert response.data_status == "missing"
     assert not response.powertrend.formal_active
-    assert "Rally Day 4" in response.lights[1].rule
+    assert "Rallytag 4" in next(light for light in response.lights if light.key == "gruen").rule

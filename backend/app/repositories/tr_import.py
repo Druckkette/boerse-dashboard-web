@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import UTC, datetime
 import hashlib
+from math import isclose, isfinite
 
 import pandas as pd
 from sqlalchemy import select, text
@@ -18,7 +19,7 @@ def transaction_row(row):
     raw = row.raw_json or {}
     timestamp = pd.Timestamp(raw.get("event_ts") or raw.get("datetime") or row.date)
     return TradeRepublicTransactionRow(date=pd.Timestamp(row.date), event_ts=timestamp,
-        transaction_type=row.transaction_type, asset_class=raw.get("asset_class", "STOCK"),
+        transaction_type=row.transaction_type, asset_class=raw.get("asset_class", "STOCK") or "",
         name=raw.get("name", row.ticker), isin=raw.get("isin") or raw.get("symbol", ""),
         shares=raw.get("shares", row.shares) if row.transaction_type.lower() == "split" else row.shares,
         price=row.price or 0, currency=row.currency, amount=row.gross_amount or 0,
@@ -26,7 +27,7 @@ def transaction_row(row):
 
 
 def fingerprint(row):
-    values = [str(row.event_ts), row.transaction_type.lower(), row.asset_class.upper(), row.isin.upper(),
+    values = [str(row.event_ts), row.transaction_type.lower(), (row.asset_class or "").upper(), (row.isin or "").upper(),
               row.currency.upper(), *[format(float(v or 0), '.12g') for v in (row.shares, row.price, row.amount, row.fee, row.tax)]]
     return hashlib.sha256("|".join(values).encode()).hexdigest()
 
@@ -61,6 +62,33 @@ def match_executions(incoming, stored):
             if occurrence < len(anonymous[key]):
                 matches[index] = anonymous[key][occurrence]
     return matches
+
+
+def usd_basis(rows, current, mappings):
+    """Replay only the open cycles. Broker facts remain denominated in original currency."""
+    from dataclasses import replace
+    from app.services.money import conversion
+    start = {p.isin: p.first_buy_date for p in current if p.first_buy_date and p.currency == "EUR"}
+    if not start:
+        return current
+    converted, rates = [], {}
+    for r in rows:
+        day = r.date.date()
+        if r.isin not in start or day.isoformat() < start[r.isin]:
+            continue
+        price = r.price
+        if r.currency == "EUR" and r.transaction_type.lower() in ("buy", "transfer_in") and price:
+            if day not in rates:
+                rates[day] = conversion("EUR", "USD", on=day)
+            if rates[day] is None:
+                raise ValueError(f"Historischer EUR/USD-Kurs vor {day} fehlt.")
+            price *= rates[day].rate
+        converted.append(replace(r, price=price, currency="USD"))
+    rebuilt = {p.isin: p for p in reconstruct_open_positions(converted, mappings)[0]}
+    for p in current:
+        if p.isin in start and (p.isin not in rebuilt or abs(rebuilt[p.isin].shares - p.shares) > 1e-6):
+            raise ValueError(f"Abweichender Bestand bei der Währungsumrechnung für {p.ticker}.")
+    return [rebuilt.get(p.isin, p) for p in current]
 
 
 def import_transactions(*, transactions, positions, mappings, file_name, replace_open_positions):
@@ -124,6 +152,8 @@ def import_transactions(*, transactions, positions, mappings, file_name, replace
             full_mappings = {row.raw_json.get("isin"): row.ticker for row in stored if row.ticker}
             full_mappings.update(mappings)
             current_positions, _ = reconstruct_open_positions(full_rows, full_mappings)
+            if replace_open_positions:
+                current_positions = usd_basis(full_rows, current_positions, full_mappings)
             events = allocate_trades([{
                 "id": row.id, "timestamp": transaction_row(row).event_ts.isoformat(), "order": i,
                 "date": row.date.isoformat(), "type": row.transaction_type, "ticker": row.ticker,
@@ -131,21 +161,61 @@ def import_transactions(*, transactions, positions, mappings, file_name, replace
                 "currency": row.currency, "shares": transaction_row(row).shares, "price": row.price,
                 "fees": row.fees, "tax": row.tax,
             } for i, row in enumerate(stored)])
-            journal_count = sync_journal(db, stored, events, current_positions, prior_positions)
+            journal_count = sync_journal(db, stored, events, current_positions, prior_positions, journal_only=not replace_open_positions)
             batch.status, batch.finished_at = "done", datetime.now(UTC)
-            batch.rows_imported = len(current_positions)
+            batch.rows_imported = len(current_positions) if replace_open_positions else 0
             batch.metadata_json = {"journal_entries": journal_count, "transactions_inserted": inserted,
                 "position_policy": "stored union; only matched Trade Republic cycles"}
             db.commit()
-            return TradeRepublicImportResult(import_id=batch.id, rows_imported=len(current_positions),
+            return TradeRepublicImportResult(import_id=batch.id, rows_imported=len(current_positions) if replace_open_positions else 0,
                                              transactions_imported=inserted)
     except SQLAlchemyError as exc:
         raise PortfolioRepositoryUnavailable(str(exc)) from exc
 
 
+def _adjust_split_stop(position, current, transactions, last_trade):
+    """Rescale an absolute stop only for a proven split of an unchanged holding.
+
+    A journal-only import may already contain the split. Compare with the
+    persisted position, not the set of newly inserted transaction IDs.
+    """
+    if not (current and position.is_open and position.shares > 0 and current.shares > 0
+            and position.stop_price and position.stop_price > 0
+            and current.currency == position.currency and current.avg_buy_price > 0
+            and position.buy_price > 0 and position.buy_date
+            and position.buy_date.isoformat() == current.first_buy_date):
+        return
+    if isclose(position.shares, current.shares, rel_tol=1e-10):
+        return
+    old_cost = position.buy_price * position.shares
+    new_cost = current.avg_buy_price * current.shares
+    if not isclose(old_cost, new_cost, rel_tol=1e-8, abs_tol=1e-6):
+        return
+    balance = current.shares
+    for row in reversed(transactions):
+        if row.id == last_trade:
+            break
+        if row.transaction_type != "split" or transaction_row(row).isin != current.isin:
+            continue
+        balance -= float(transaction_row(row).shares or 0)
+        if not isfinite(balance) or balance <= 0:
+            return
+        if isclose(balance, position.shares, rel_tol=1e-9, abs_tol=1e-9):
+            position.stop_price *= position.shares / current.shares
+            return
+
+
 def sync_journal(db, transactions, events, current_positions, prior_positions=(), *, journal_only=False):
     from app.services.historical_sell import ASSESSMENT_VERSION, assess_historical_sale
     by_id = {row.id: row for row in transactions}
+    # Keep annotations and the immutable transaction. Exclude only matched reversals.
+    live_ids = {e["id"] for e in events}
+    reversed_ids = [t.id for t in transactions if t.transaction_type == "sell" and t.id not in live_ids
+                    and (t.raw_json or {}).get("asset_class") in ("STOCK", "FUND")]
+    if reversed_ids:
+        for old in db.scalars(select(TradeJournalEntry).where(TradeJournalEntry.source_transaction_id.in_(reversed_ids))):
+            old.portfolio_snapshot_json = {**(old.portfolio_snapshot_json or {}), "reversed": True}
+            old.realized_pnl = old.realized_pnl_pct = old.realized_pnl_eur = None
     groups = defaultdict(list)
     for event in events:
         groups[event["group"]].append(event)
@@ -184,9 +254,12 @@ def sync_journal(db, transactions, events, current_positions, prior_positions=()
             if current:
                 projected.add((current.isin, current.first_buy_date))
             remaining = current.shares if current else last["remaining"]
+            _adjust_split_stop(position, current, transactions, last["id"])
             position.shares = remaining
             position.is_open = remaining > 1e-9
-            position.closed_at = None if position.is_open else datetime.fromisoformat(last["date"]).replace(tzinfo=UTC)
+            position.closed_at = None if position.is_open else datetime.fromisoformat(last.get("balance_date", last["date"])).replace(tzinfo=UTC)
+            if current and current.currency == "USD" and position.broker == "Trade Republic":
+                position.currency = "USD"
             if current and position.currency == current.currency:
                 position.buy_price = current.avg_buy_price
             elif current:
@@ -220,9 +293,10 @@ def sync_journal(db, transactions, events, current_positions, prior_positions=()
             if not journal_only:
                 by_id[event["id"]].position_id = entry.position_id
             if event["type"] == "buy":
-                remaining = event["shares"] - sum(a["shares"] for sale in group for a in sale["allocations"] if a["buy_transaction_id"] == event["id"])
+                remaining = event["lot_remaining"]
                 entry.status = "closed" if remaining <= 1e-9 else "open"
                 allocated = [a for sale in group for a in sale["allocations"] if a["buy_transaction_id"] == event["id"]]
+                entry.realized_pnl = entry.realized_pnl_eur = entry.realized_pnl_pct = None
                 if allocated and all(a["pnl"] is not None for a in allocated):
                     entry.realized_pnl = sum(a["pnl"] for a in allocated)
                     cost = sum(a["cost_basis"] for a in allocated)
@@ -238,6 +312,8 @@ def sync_journal(db, transactions, events, current_positions, prior_positions=()
                         "fees": event["fees"], "tax": event["tax"], "remaining_shares": remaining if event["type"] == "buy" else event["remaining"],
                         "unallocated_shares": event["unallocated"], "allocations": event["allocations"],
                         "source_transaction_id": event["id"], "trade_group_id": group_id}
+            if event["type"] == "buy":
+                metadata.update(adjusted_shares=event["adjusted_shares"], non_sale_exit=event.get("non_sale_exit", False))
             if event["type"] == "sell" and (any((entry.portfolio_snapshot_json or {}).get(k) != v for k, v in metadata.items()) or (entry.sell_assessment_json or {}).get("assessment_version") != ASSESSMENT_VERSION
                     or (entry.sell_assessment_json or {}).get("status") != "available"):
                 try:
@@ -275,6 +351,8 @@ def sync_journal(db, transactions, events, current_positions, prior_positions=()
         position.import_trade_key = key
         position.shares, position.is_open, position.closed_at = current.shares, True, None
         position.buy_date = datetime.fromisoformat(current.first_buy_date).date() if current.first_buy_date else None
+        if current.currency == "USD":
+            position.currency = current.currency
         if position.currency == current.currency:
             position.buy_price = current.avg_buy_price
     for position in db.scalars(select(Position).where(Position.broker == "Trade Republic",

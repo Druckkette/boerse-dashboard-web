@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import os
+import json
+import re
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from app.data_sources.sec13f_client import (
     build_institutional_13f_payload,
+    sync_sec_13f_archives,
     load_default_overrides,
     normalize_ticker,
     SymbolRecord,
@@ -32,6 +35,7 @@ from app.schemas import (
     Sec13FUnmatchedCusipItem,
 )
 from app.services.settings import get_runtime_config_value
+from app.services.sec13f_schedule import refresh_interval
 from app.services.universes import resolve_universe_tickers
 from app.services.workspace import get_workspace_state
 from app.repositories.settings import _read_json_setting, _write_json_setting, SettingsRepositoryUnavailable
@@ -86,6 +90,11 @@ def refresh_institutional_13f_from_sec(
 def _refresh_institutional_13f_from_sec(
     payload: dict[str, Any], *, progress_callback: ProgressCallback | None = None,
 ) -> dict:
+    cache_root = Path(str(payload.get("cache_dir") or os.environ.get("BACKEND_CACHE_DIR") or ".cache"))
+    if payload.get("archive_only") is True:
+        return sync_sec_13f_archives(
+            cache_root / "sec13f", sec_user_agent=str(get_runtime_config_value("SEC_USER_AGENT") or ""),
+        )
     universe = _resolve_universe(payload)
     manual_overrides = _load_manual_overrides()
     try:
@@ -97,7 +106,6 @@ def _refresh_institutional_13f_from_sec(
                    for ticker, name in sec13f_repository.list_symbol_names(universe)]
     except Sec13FRepositoryUnavailable:
         aliases = []
-    cache_root = Path(str(payload.get("cache_dir") or os.environ.get("BACKEND_CACHE_DIR") or ".cache"))
     build_result = build_institutional_13f_payload(
         universe=universe,
         cache_dir=cache_root / "sec13f",
@@ -112,6 +120,12 @@ def _refresh_institutional_13f_from_sec(
     )
     known_overrides = {**known_mappings, **load_default_overrides(set(universe)), **manual_overrides}
     if build_result.metadata.get("source_status"):
+        checked = datetime.now(UTC)
+        interval = refresh_interval(checked)
+        build_result.metadata["source_status"].update({
+            "refresh_interval_hours": interval.total_seconds() / 3600,
+            "next_check_at": (checked + interval).isoformat(),
+        })
         sec13f_repository.save_source_status(build_result.metadata["source_status"],
                                              build_result.payload.get("preliminary_reports", {}), universe)
     revision = build_result.metadata.get("artifact_revision")
@@ -130,6 +144,8 @@ def _refresh_institutional_13f_from_sec(
             _write_json_setting("sec13f_ingested_artifact", {"revision": revision}, description="Successfully ingested SEC artifact revision")
         except SettingsRepositoryUnavailable:
             pass
+    if ingest_result.get("ok"):
+        _prune_live_artifacts(cache_root / "sec13f")
     ticker_breakdown = _ticker_breakdown(
         universe=universe,
         payload=build_result.payload,
@@ -151,6 +167,27 @@ def _refresh_institutional_13f_from_sec(
         }
     )
     return ingest_result
+
+
+def _prune_live_artifacts(cache_dir: Path) -> None:
+    """Bound regenerable ZIP caches; original filings are never removed."""
+    try:
+        active = json.loads((cache_dir / "live-state.json").read_text())["artifact"]
+        if not re.fullmatch(r"live-[0-9a-f]{64}\.zip", active) or not (cache_dir / active).is_file():
+            return
+        candidates = sorted((p for p in cache_dir.glob("live-*.zip")
+                             if re.fullmatch(r"live-[0-9a-f]{64}\.zip", p.name)),
+                            key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        keep = {active}
+        previous = next((p.name for p in candidates if p.name != active), None)
+        if previous:
+            keep.add(previous)
+        for path in candidates:
+            if path.name not in keep:
+                path.unlink()
+    except (OSError, ValueError, KeyError, TypeError):
+        # Cache housekeeping must not invalidate a successfully imported report.
+        return
 
 
 def get_sec13f_mapping_review(limit: int = 500) -> Sec13FMappingReviewResponse:

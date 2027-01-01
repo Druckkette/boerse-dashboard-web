@@ -26,6 +26,9 @@ INSTRUMENT_LABELS = {
     "other_non_operating_security": "Other Non-Operating Security", "unknown": "Unknown",
 }
 REASONS = {
+    "archive_stale": "SEC-Archiv älter als 36 Stunden oder Veröffentlichung ausstehend",
+    "fmp_plan_restricted": "FMP-Tarif umfasst diese Abfrage nicht",
+    "sec_access_denied": "SEC verweigert den Zugriff auf diese Ressource",
     "waiting_sec_data": "Erwartete SEC-Berichtsperiode noch nicht veröffentlicht oder strukturiert verfügbar",
     "waiting_yahoo_data": "Yahoo liefert derzeit keinen ergänzenden Wert",
     "waiting_fmp_fallback": "Optionaler FMP-Fallback noch nicht verfügbar",
@@ -60,6 +63,8 @@ def _next_action(reason_code: str) -> str:
         "insufficient_operating_history": "Nach nächstem Filing erneut prüfen",
         "provider_rate_limited": "Nach Provider-Cooldown erneut abrufen",
         "provider_error": "Provider später erneut prüfen",
+        "fmp_plan_restricted": "Lokale SEC-Archive und unabhängige Ersatzquellen prüfen",
+        "sec_access_denied": "SEC-Zugriff und Archivstand prüfen",
         "waiting_sec_data": "Nach nächster SEC-Bulk-Aktualisierung prüfen",
         "waiting_yahoo_data": "Yahoo-Fallback nach Backoff erneut prüfen",
         "waiting_fmp_fallback": "Optionalen FMP-Fallback später prüfen",

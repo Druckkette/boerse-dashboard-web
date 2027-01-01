@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
+from app.members import context as members
 
 from app.db.models import SellManualInput as SellManualInputModel
 from app.db.models import SellPostMortemNote as SellPostMortemNoteModel
@@ -39,6 +40,8 @@ def get_manual_input(ticker: str) -> SellManualInput | None:
             row = db.scalars(select(SellManualInputModel).where(SellManualInputModel.ticker == clean)).first()
             return _manual_from_model(row) if row else None
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         return _MEMORY_MANUAL_INPUTS.get(clean)
 
 
@@ -66,6 +69,8 @@ def upsert_manual_input(manual: SellManualInput) -> SellManualInput:
             db.commit()
             return stored
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         _MEMORY_MANUAL_INPUTS[clean] = stored
         return stored
 
@@ -81,6 +86,8 @@ def list_tranche_log(ticker: str) -> list[TrancheLogEntry]:
             ).all()
             return [_tranche_from_model(row) for row in rows]
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         return list(_MEMORY_TRANCHE_LOG.get(clean, []))
 
 
@@ -104,6 +111,8 @@ def create_tranche_log_entry(entry: TrancheLogEntry) -> TrancheLogEntry:
             db.refresh(row)
             return _tranche_from_model(row)
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         _MEMORY_TRANCHE_LOG.setdefault(clean, []).append(stored)
         return stored
 
@@ -117,6 +126,8 @@ def get_recommendation_state(ticker: str) -> SellRecommendationState | None:
             ).first()
             return _state_from_model(row) if row else None
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         return _MEMORY_RECOMMENDATION_STATE.get(clean)
 
 
@@ -138,6 +149,8 @@ def upsert_recommendation_state(ticker: str, state: SellRecommendationState) -> 
             db.commit()
             return state
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         _MEMORY_RECOMMENDATION_STATE[clean] = state
         return state
 
@@ -158,6 +171,8 @@ def list_ranking_snapshot() -> tuple[list[SellPositionRankingItem], datetime | N
             source_job_id = next((row.source_job_id for row in rows if row.source_job_id), "")
             return items, generated_at, source_job_id
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         if not _MEMORY_RANKING_SNAPSHOT:
             return [], None, ""
         rows = sorted(
@@ -205,6 +220,8 @@ def upsert_ranking_snapshot(
             db.commit()
             return len(normalized)
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         if replace_all:
             _MEMORY_RANKING_SNAPSHOT.clear()
         for item in normalized:
@@ -220,6 +237,8 @@ def invalidate_ranking_snapshot() -> None:
             db.execute(delete(SellRankingSnapshotModel))
             db.commit()
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         pass
 
 
@@ -234,6 +253,8 @@ def list_post_mortem_notes(ticker: str) -> list[SellPostMortemNote]:
             ).all()
             return [_post_mortem_note_from_model(row) for row in rows]
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         return list(_MEMORY_POST_MORTEM_NOTES.get(clean, {}).values())
 
 
@@ -271,6 +292,8 @@ def upsert_post_mortem_note(note: SellPostMortemNote) -> SellPostMortemNote:
             db.refresh(row)
             return _post_mortem_note_from_model(row)
     except SQLAlchemyError:
+        if members.enabled:
+            raise
         memory_note = stored
         if not memory_note.id:
             memory_note = memory_note.model_copy(update={"id": str(uuid4()), "created_at": now})

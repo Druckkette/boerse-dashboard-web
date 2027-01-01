@@ -25,8 +25,13 @@ JOB_LIST_MAX_FAILED_TICKERS = 24
 JOB_LIST_ITEM_JOB_TYPES = {"yahoo_symbol_diagnostics", "yahoo_symbol_rescue"}
 
 
-def list_jobs(limit: int = 50) -> list[Job]:
-    return [_job_list_summary(job) for job in job_repository.list_jobs(limit=limit)]
+def list_jobs(limit: int = 50, *, personal: bool = False) -> list[Job]:
+    from app.members.context import enabled
+    if personal or enabled:
+        jobs = job_repository.list_jobs(limit=limit, personal=True)
+    else:
+        jobs = job_repository.list_jobs(limit=limit)
+    return [_job_list_summary(job) for job in jobs]
 
 
 def _job_list_summary(job: Job) -> Job:
@@ -108,6 +113,10 @@ def get_job(job_id: str) -> Job | None:
 
 
 def start_job(payload: JobCreateRequest) -> Job:
+    from app.members import context
+    if context.enabled:
+        from app.members.tasks import submit
+        return submit(payload)
     if str(payload.type) != "refresh_stock_detail":
         return _start_job(payload)
     tickers = _stock_detail_tickers(payload.payload)
@@ -152,10 +161,12 @@ def _start_job(payload: JobCreateRequest) -> Job:
     ]
     if job_type in {"smart_refresh_market_data", "refresh_stock_assessments"}:
         for active in active_heavy_jobs:
-            if active.job_type == job_type or (job_type == "refresh_stock_assessments" and active.job_type == "smart_refresh_market_data"):
+            if active.job_type == job_type and active.payload == payload.payload and active.status == "queued":
                 return active
+            if active.job_type in {"smart_refresh_market_data", "refresh_stock_assessments"}:
+                raise JobConflictError("Ein anderer Markt- oder Bewertungsauftrag läuft. Der neue Auftrag wurde nicht übernommen.")
     if job_type not in {*LIGHTWEIGHT_JOB_QUEUES, "smart_refresh_market_data", "refresh_stock_assessments"} and active_heavy_jobs:
-        raise JobConflictError("Ein Job läuft bereits. Auf der NAS ist parallele Schwerarbeit gesperrt.")
+        raise JobConflictError("Ein umfangreicher Auftrag läuft bereits. Starte die nächste Aktualisierung nach seinem Abschluss.")
 
     job = job_repository.create_job(payload.type, payload.payload, requested_by=payload.requested_by)
     try:
@@ -191,11 +202,14 @@ def cancel_job(job_id: str) -> tuple[Job | None, bool]:
     if job.status in job_repository.TERMINAL_JOB_STATUSES:
         return job, False
 
+    # Fence publication before asking the broker to discard pending delivery.
+    cancelled = job_repository.mark_cancelled(job_id, message="Abbruch gespeichert. Laufende Schritte können noch auslaufen.")
+    if not cancelled or cancelled.status != "cancelled":
+        return cancelled or job, False
     if job.celery_task_id:
         try:
-            celery_app.control.revoke(job.celery_task_id, terminate=True, signal="SIGTERM")
+            celery_app.control.revoke(job.celery_task_id, terminate=False)
         except (CeleryError, KombuError, OSError):
-            pass
-
-    cancelled = job_repository.mark_cancelled(job_id)
-    return cancelled or job, True
+            import logging
+            logging.getLogger(__name__).exception("Broker-Widerruf fehlgeschlagen, Abbruch in der Datenbank gespeichert")
+    return cancelled, True

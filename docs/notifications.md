@@ -116,3 +116,13 @@ Die Texte sind deutsche Sätze mit lesbaren Zahlen, beispielsweise:
 
 Vergleichszeichen und Formelnotation werden in Benachrichtigungen in Worte
 übersetzt. Das verändert weder Berechnung noch Auslöseschwelle.
+
+## Web-Push und App-Installation
+
+Öffne **Einstellungen → App & Push**. Auf dem iPhone und iPad füge die Seite in Safari über „Teilen“ zum Home-Bildschirm hinzu. Öffne anschließend die App über das neue Symbol. Auf dem Desktop und unter Android nutze „App installieren“ oder die entsprechende Option im Browsermenü.
+
+1. Wähle **Push aktivieren** und erlaube Mitteilungen auf diesem Gerät.
+2. Prüfe mit **Testnachricht senden**, ob du die Nachricht erhältst. Eine Bestätigung des Push-Dienstes bedeutet, dass er die Nachricht angenommen hat. Bei ausbleibender Anzeige prüfe die Website-Berechtigung, den Fokusmodus und die Mitteilungseinstellungen des Geräts.
+3. Schalte in der Alarmzentrale für die gewünschten Regeln den Push-Versand ein. Für den Positionsmonitor gelten die persönlichen Versandregeln, Ruhezeiten und die Tagesübersicht. Pushover ist ein separater Versandweg. Sind beide aktiv, können beide Dienste dieselbe Meldung senden.
+
+Das Gerät zeigt nur die Art des Hinweises. Öffne die Nachricht für die Alarmzentrale oder das Benachrichtigungsprotokoll. Die Anmeldung bleibt erforderlich. Die automatische Sitzungsfrist lässt die Push-Registrierung bestehen. Abmelden trennt dieses Gerät, „Überall abmelden“ und Passwortänderungen trennen alle Geräte. Unter **App & Push** können bis zu sechs Geräte verwaltet werden.

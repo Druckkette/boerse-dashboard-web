@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
 import { DateStatus, Failure } from "./shared";
 import { useBetaMode } from "@/components/beta-mode-provider";
-export function StockQuickActions({ ticker }: { ticker: string }) {
+export function StockQuickActions({ ticker, showQuote = true }: { ticker: string; showQuote?: boolean }) {
   const beta = useBetaMode(),
     client = useQueryClient();
   const workspace = useQuery({
@@ -75,7 +75,7 @@ export function StockQuickActions({ ticker }: { ticker: string }) {
           Watchlists verwalten
         </Link>
       </div>
-      {price.data && (
+      {showQuote && price.data && (
         <DateStatus
           asOf={price.data.last_date || price.data.as_of}
           limited={price.data.data_status !== "fresh"}

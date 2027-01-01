@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DatabaseZap, Play, RefreshCw, ServerCog } from "lucide-react";
@@ -77,8 +79,7 @@ export function DataMaintenancePanel() {
         className="scroll-mt-28 rounded-[14px] border border-[#e3e8ef] bg-white p-5"
       >
         <summary className="cursor-pointer font-semibold">
-          Datenverwaltung · 13F CUSIP-Mapping
-        </summary>
+          <GlossaryText text={" Datenverwaltung · 13F CUSIP-Mapping "} /></summary>
         <div className="mt-4">
           <Sec13FMappingPanel />
         </div>
@@ -87,7 +88,7 @@ export function DataMaintenancePanel() {
   );
 }
 
-function DataDiagnosticsPanel({
+export function DataDiagnosticsPanel({
   data,
   isLoading,
   startingKey,
@@ -98,7 +99,7 @@ function DataDiagnosticsPanel({
   isLoading: boolean;
   startingKey: string | null;
   onRefresh: () => void;
-  onStartJob: (issue: DataDiagnosticIssue) => void;
+  onStartJob?: (issue: DataDiagnosticIssue) => void;
 }) {
   if (isLoading) {
     return (
@@ -212,7 +213,7 @@ function DataDiagnosticsPanel({
                 ))}
               </div>
             )}
-            {issue.job_type && (
+            {onStartJob && issue.job_type && (
               <button
                 className="inline-flex w-full items-center justify-center gap-2 rounded-[9px] border border-[#b7ddd6] bg-[#e8f4f2] px-3 py-2 text-sm font-semibold text-[#0f766e] transition hover:border-[#0f766e] disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={startingKey === issue.key}
@@ -254,7 +255,7 @@ function QualityMetric({
   return (
     <div className="rounded-[10px] border border-[#e3e8ef] bg-[#f9fbfd] px-3 py-2.5">
       <div className="text-[10px] font-semibold uppercase tracking-[0.07em] text-[#687386]">
-        {label}
+        <GlossaryLabel text={label} />
       </div>
       <div className={`mt-1 text-lg font-semibold ${color}`}>{value}</div>
       {detail ? (

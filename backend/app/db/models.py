@@ -744,7 +744,6 @@ class IndustryGroupMembership(Base):
     __tablename__ = "industry_group_memberships"
     __table_args__ = (
         UniqueConstraint("instrument_id", name="uq_industry_group_membership_instrument"),
-        Index("ix_industry_group_memberships_status", "status"),
         Index("ix_industry_group_memberships_group", "industry_group_id"),
     )
 

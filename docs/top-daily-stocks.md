@@ -19,11 +19,30 @@ Die Dynamik hat einen neutralen Mittelpunkt von 50 und sechs Komponenten:
 | Volumenbestätigung | 10 % | 50 plus/minus maximal 60, je nach Volumenratio und positivem/negativem Kurstag |
 | Neue bzw. verlorene positive Signale | 15 % | `clamp(50 + 12 × neu − 12 × verloren)` |
 
-`clamp` begrenzt auf 0–100. Fehlende Vergleichsdaten liefern **keine erfundene
-Verbesserung**: die betreffende Komponente bleibt bei 50. Ein bestehendes Signal
-gibt keinen erneuten Neu-Signal-Bonus. Negative Veränderungen senken die Dynamik.
-Gleichstände werden nach Opportunity Score, Overall Score und Ticker aufgelöst;
-es gibt keine Rotationsregel.
+`clamp` begrenzt die Komponenten auf 0–100. Fehlende Vergleiche bleiben bei 50.
+Bei Gleichstand entscheiden zuerst der höhere Gesamtscore und dann der Ticker
+in alphabetischer Reihenfolge.
+
+Ab Historienversion 3 verwenden Rangliste und Begründung dieselben Vergleiche.
+
+- Veränderungen von Gesamt-, Technik- und RS-Wert sowie Signalen setzen zwei
+  vergleichbare, abgeschlossene Sitzungen mit gleichem Regelwerk voraus.
+  Fehlt ein einzelner Vergleichswert, bleibt sein Beitrag neutral. Ein leerer
+  Signalbestand ist von einer fehlenden Liste zu unterscheiden.
+- Die relative Performance vergleicht Aktie und SPY am Stichtag mit den Kursen
+  vor genau einer bzw. fünf US-Börsensitzungen. Fehlt ein Endpunkt, entfällt nur
+  dieser Summand. Feiertage und Wochenenden bestimmt der Börsenkalender.
+- Die Kursrichtung für das Volumen stammt aus der Aktie selbst. Bei unverändertem
+  Kurs, fehlendem Vortag oder unvollständigem Volumen bleibt die Komponente bei 50.
+  Der Volumenfaktor teilt das aktuelle Volumen durch das Mittel der 50 vorherigen
+  positiven Tagesvolumina im unmittelbar vorausgehenden 50er-Fenster.
+- Die Signalkomponente zählt technische und Trendchecks sowie positive,
+  punktrelevante Chartsignale. Reine Anzeigehinweise auf RS und gleitende
+  Durchschnitte erzeugen keinen zusätzlichen Bonus.
+- Als veraltet oder fehlend markierte Fundamentaldaten, RS-Ratings oder RS-Linien
+  schließen die Aktie aus der Tagesauswahl aus. Für ältere Bewertungen ohne
+  Aktualitätsdiagnose gelten die vorhandenen Verfügbarkeitsprüfungen. Der
+  13F-Stand ist kein Pflichtfilter.
 
 Der Kandidat muss zum erwarteten US-Handelstag einen frisch nach Marktbeginn
 bzw. Marktschluss abgerufenen Schlusskurs besitzen. Standardfilter:
@@ -37,17 +56,19 @@ Dynamik-Gewichte stehen zentral in `app.services.daily_opportunities`.
 
 Die vorhandenen `stock_assessment_snapshots` liefern Scores, primäres konfiguriertes
 RS-Rating (bei aktiver CSV/Fred-Quelle dieses Rating), Signal-Checks, Kurs,
-Liquidität und Earnings. Nur für vorselektierte Kandidaten werden maximal 14
-Kalendertage gespeicherter Kurszeilen sowie SPY aus `price_bars` gelesen.
+Liquidität und Earnings. Für alle historisierten Werte und SPY liest der Lauf aus
+`price_bars` nur die drei benötigten Sitzungen. So ist nach Überschreiten der
+Qualitätsschwelle auch der Vortagswert unterhalb der Schwelle prüfbar.
 Volumenratio und Chart-Signale werden vom normalen Assessment-Lauf übernommen.
 Ein Providerabruf oder ein vollständiger Preis-Load findet nicht statt.
 
 Migration `0019_daily_stock_opportunities` legt eine kompakte Tag/Ticker-Tabelle
 an. Gespeichert werden Score-Kennzahlen, RS, aktive Signalnamen, Dynamik,
-Opportunity Score, Rang und kurze Erläuterungen. Um Platz zu sparen, werden nur
-Aktien ab 20 Punkten unter dem konfigurierten Qualitätsminimum historisiert.
-Vortagsvergleich verwendet den letzten **gespeicherten** früheren Handelstag;
-vor dem ersten Vergleich sind Deltas und Vortagsrang `null`.
+Opportunity Score, Rang und kurze Erläuterungen. Der Lauf historisiert
+Aktien ab 20 Punkten unter dem konfigurierten Qualitätsminimum sowie Werte
+aus Watchlist und Depot. Fehlt der unmittelbar vorherige Handelstag, bleiben
+Deltas und Vortagsrang `null`. Nach einem Versionswechsel gilt das ebenfalls
+bis zur ersten vergleichbaren Vorbewertung.
 
 Die Tabelle wird nach dem regulären vollständigen Aktienbewertungs-Lauf
 aktualisiert. Eine erneute Berechnung am selben Tag ersetzt nur diesen Handelstag

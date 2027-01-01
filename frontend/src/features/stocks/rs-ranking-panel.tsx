@@ -1,5 +1,9 @@
 "use client";
+import { Badge } from "@/components/studio/badge";
+import { GlossaryText } from "@/components/ui/explanation";
 
+
+import { useMember } from "@/components/member";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
 import {
@@ -21,7 +25,8 @@ import { api } from "@/lib/api/client";
 import type { RsRatingItem, RsRatingRanking } from "@/lib/types/api";
 
 export function RsRankingPanel() {
-  const beta = useBetaMode();
+  const member = useMember();
+  const beta = useBetaMode() || !!member;
   const router = useRouter();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -36,6 +41,7 @@ export function RsRankingPanel() {
   const ranking = query.data;
   const rows = ranking?.rows ?? [];
   const totalCount = ranking?.total_count ?? 0;
+  const hasFallback = ranking?.source === "csv_latest" && rows.some((row) => row.source === "computed");
   const hasRanking = Boolean(ranking && ranking.source !== "missing");
   const startMutation = useMutation({
     mutationFn: () =>
@@ -53,7 +59,7 @@ export function RsRankingPanel() {
         header: "Ticker",
         cell: ({ row }) => (
           <div>
-            <div className="font-semibold">{row.original.ticker}</div>
+            <div className="flex items-center gap-2 font-semibold"><Badge ticker={row.original.ticker}/>{row.original.ticker}</div>
             <div className="max-w-48 truncate text-xs text-[var(--muted)]">{row.original.name}</div>
           </div>
         )
@@ -62,7 +68,12 @@ export function RsRankingPanel() {
         accessorKey: "rating",
         header: "RS",
         cell: ({ row }) => (
-          <StatusChip tone={toneForRating(row.original.rating)}>{row.original.rating ?? "-"}</StatusChip>
+          <>
+            <StatusChip tone={toneForRating(row.original.rating)}>{row.original.rating ?? "-"}</StatusChip>
+            {hasFallback && row.original.source === "computed" && (
+              <span className="ml-2 whitespace-nowrap text-xs text-[var(--muted)]">Intern · {row.original.date}</span>
+            )}
+          </>
         )
       },
       {
@@ -95,7 +106,7 @@ export function RsRankingPanel() {
         )
       }
     ],
-    []
+    [hasFallback]
   );
 
   // TanStack Table intentionally returns function-heavy table instances.
@@ -118,7 +129,7 @@ export function RsRankingPanel() {
       summary={
         <>
           <StatusChip tone={!query.isFetched ? "neutral" : hasRanking ? "good" : "warning"}>
-            {!query.isFetched ? "nicht geladen" : hasRanking ? sourceLabel(ranking?.source) : "Cache fehlt"}
+            {!query.isFetched ? "nicht geladen" : hasFallback ? "CSV mit internem Ersatz" : hasRanking ? sourceLabel(ranking?.source) : "Cache fehlt"}
           </StatusChip>
           <StatusChip tone="neutral">
             {hasRanking ? `${rows.length}/${totalCount || rows.length}` : `${limit} Limit`}
@@ -133,7 +144,7 @@ export function RsRankingPanel() {
               ? `${rows.length} angezeigt von ${totalCount || rows.length} aktuellen RS-Ratings · Stand ${ranking?.as_of ?? "-"}`
               : "Noch keine gespeicherten RS-Ratings. Erst Prices aktualisieren, dann RS Ratings starten."}
             <div className="mt-1 text-xs text-[var(--muted)]">
-              Das Limit ist {limit}; die Datenbank kann mehr Ratings enthalten.
+              {hasFallback ? "Für fehlende CSV-Werte sind die intern berechneten Ratings gekennzeichnet." : `Angezeigt werden bis zu ${limit} Aktien.`}
             </div>
           </div>
         </div>
@@ -173,8 +184,7 @@ export function RsRankingPanel() {
         <div className="p-5 text-sm text-[var(--muted)]">Relative-Stärke-Ranking lädt...</div>
       ) : query.isError ? null : rows.length === 0 ? (
         <div className="p-5 text-sm text-[var(--muted)]">
-          Die Tabelle wird gefüllt, sobald Prices und danach RS Ratings erfolgreich gelaufen sind.
-        </div>
+          <GlossaryText text={" Die Tabelle wird gefüllt, sobald Prices und danach RS Ratings erfolgreich gelaufen sind. "} /></div>
       ) : (
         <><ResearchTableTools id="rs" columns={["Aktie","RS","Perzentil","3 Monate","6 Monate","vs. SPY 6 Monate","RS-Hoch"]}/>
       <div className="max-h-[580px] overflow-auto">

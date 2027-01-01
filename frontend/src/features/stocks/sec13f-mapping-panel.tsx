@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Database, RefreshCw, Save } from "lucide-react";
@@ -39,7 +41,7 @@ export function Sec13FMappingPanel() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Database className="size-5 text-[#8ea4c8]" />
-            <h2 className="text-lg font-semibold">13F CUSIP-Mapping</h2>
+            <h2 className="text-lg font-semibold"><GlossaryText text={"13F CUSIP-Mapping"} /></h2>
             <StatusChip tone={query.data?.source === "database" ? "good" : "warning"}>
               {mappings.length} Mappings
             </StatusChip>
@@ -120,13 +122,13 @@ function MappingTable({
       {loading ? (
         <div className="p-4 text-sm text-[var(--muted)]">Lädt...</div>
       ) : mappings.length === 0 ? (
-        <div className="p-4 text-sm text-[var(--muted)]">Noch keine CUSIP-Mappings gespeichert.</div>
+        <div className="p-4 text-sm text-[var(--muted)]"><GlossaryText text={"Noch keine CUSIP-Mappings gespeichert."} /></div>
       ) : (
         <div className="max-h-[360px] overflow-auto">
           <table className="w-full min-w-[520px] border-collapse text-sm">
             <thead className="sticky top-0 bg-[var(--panel)] text-left text-xs uppercase text-[var(--muted)]">
               <tr>
-                <th className="px-3 py-2 font-medium">CUSIP</th>
+                <th className="px-3 py-2 font-medium"><GlossaryText text={"CUSIP"} /></th>
                 <th className="px-3 py-2 font-medium">Ticker</th>
                 <th className="px-3 py-2 font-medium">Quelle</th>
                 <th className="px-3 py-2 font-medium">Issuer</th>
@@ -172,7 +174,7 @@ function UnmatchedTable({
           <table className="w-full min-w-[700px] border-collapse text-sm">
             <thead className="sticky top-0 bg-[var(--panel)] text-left text-xs uppercase text-[var(--muted)]">
               <tr>
-                <th className="px-3 py-2 font-medium">CUSIP</th>
+                <th className="px-3 py-2 font-medium"><GlossaryText text={"CUSIP"} /></th>
                 <th className="px-3 py-2 font-medium">Issuer</th>
                 <th className="px-3 py-2 font-medium">Wert</th>
                 <th className="px-3 py-2 font-medium">Grund</th>
@@ -185,7 +187,7 @@ function UnmatchedTable({
                   <td className="px-3 py-2 font-mono text-xs">{item.cusip}</td>
                   <td className="max-w-56 truncate px-3 py-2">
                     <div>{item.issuer || "-"}</div>
-                    <div className="text-xs text-[var(--muted)]">{item.title}</div>
+                    <div className="text-xs text-[var(--muted)]"><GlossaryLabel text={item.title} /></div>
                   </td>
                   <td className="px-3 py-2 tabular-nums text-[var(--muted)]">{usd(item.current_total_value_usd)}</td>
                   <td className="px-3 py-2 text-xs text-[var(--muted)]">{item.reason || "-"}</td>
@@ -215,7 +217,7 @@ function Field({
 }) {
   return (
     <label className="block text-xs uppercase text-[var(--muted)]">
-      {label}
+      <GlossaryLabel text={label} />
       <input
         className="mt-1 w-full rounded border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none transition placeholder:text-[var(--muted)] focus:border-emerald-300/70"
         value={value}

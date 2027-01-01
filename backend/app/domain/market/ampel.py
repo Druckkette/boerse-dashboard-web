@@ -8,6 +8,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from app.domain.market.constants import DEFAULT_MARKET_AMPEL_LOGIC, MarketAmpelLogic
 from app.domain.market.regime import MarketPhase
 
 
@@ -15,11 +16,10 @@ GREEN_CONFIRMATION_DAYS = 3
 ATR_PERIOD = 21
 REVERSAL_ATR_MULTIPLIER = 1.5
 PIVOT_TOLERANCE_ATR = 0.25
-AMPEL_RULESET_VERSION = "trend_ampel_v5"
-POWER_TREND_RULESET_VERSION = "powertrend_v2"
+AMPEL_RULESET_VERSION = "trend_ampel_v7"
+POWER_TREND_RULESET_VERSION = "powertrend_v3"
 
 MarketStructure = Literal["up", "down", "mixed", "unknown"]
-MarketAmpelLogic = Literal["current", "ibd"]
 PowerTrendState = Literal["off", "on", "under_pressure"]
 
 
@@ -122,22 +122,32 @@ class TrendAmpelPoint:
     powertrend_sma50_rising_1d: bool | None = None
     powertrend_positive_or_flat_day: bool | None = None
     powertrend_reason: str | None = None
-    logic: MarketAmpelLogic = "current"
+    logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC
     price_data_complete: bool = True
+    rolling_dist_count_25: int = 0
+    active_dist_count: int | None = None
+    distribution_cycle_start_date: str | None = None
+    trend_quality_confirmed: bool = False
+    trend_quality_since: str | None = None
+    established_since: str | None = None
+    phase_reason_code: str | None = None
+    true_closing_range: float | None = None
+    latest_swing_high_confirmed_at: str | None = None
+    latest_swing_low_confirmed_at: str | None = None
 
 
 def compute_trend_ampel(
     bars: Sequence[TrendAmpelBar | Mapping[str, Any]],
     *,
     over_50_warning_pct: float = 5.0,
-    logic: MarketAmpelLogic = "current",
+    logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC,
 ) -> list[TrendAmpelPoint]:
     frame = _frame_from_bars(bars, strict_ohlc=logic == "ibd")
     if frame.empty:
         return []
 
     indicator_frame = add_trend_indicators(frame)
-    distribution_frame = detect_distribution_days(indicator_frame)
+    distribution_frame = detect_distribution_days(indicator_frame, logic=logic)
     structure_frame, _swings = add_market_structure(distribution_frame)
     warning_frame = add_phase_warning_counts(
         structure_frame,
@@ -175,6 +185,10 @@ def add_trend_indicators(frame: pd.DataFrame) -> pd.DataFrame:
         (df["Close"] - df["Low"]) / daily_range,
         0.5,
     )
+    previous_close = df["Close"].shift(1)
+    true_high = pd.concat([df["High"], previous_close], axis=1).max(axis=1)
+    true_low = pd.concat([df["Low"], previous_close], axis=1).min(axis=1)
+    df["True_Closing_Range"] = np.where(true_high > true_low, (df["Close"] - true_low) / (true_high - true_low), .5)
     df["Dist_21EMA"] = (df["Close"] - df["EMA21"]) / df["ATR21"]
     df["Dist_50SMA_pct"] = (df["Close"] - df["SMA50"]) / df["SMA50"] * 100
     df["Dist_200SMA_pct"] = (df["Close"] - df["SMA200"]) / df["SMA200"] * 100
@@ -224,20 +238,29 @@ def add_trend_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def detect_distribution_days(frame: pd.DataFrame) -> pd.DataFrame:
+def detect_distribution_days(frame: pd.DataFrame, *, logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC) -> pd.DataFrame:
     df = frame.copy()
     previous_close = df["Close"].shift(1)
     previous_volume = df["Volume"].shift(1)
     is_down = df["Close"] < previous_close
     high_volume = (df["Volume"] > previous_volume) | (df["Volume"] > df["Vol_SMA50"])
-    df["Is_Distribution"] = (is_down & high_volume).fillna(False)
+    if logic == "ibd":
+        valid_volume = np.isfinite(df["Volume"]) & np.isfinite(previous_volume) & (df["Volume"] > 0) & (previous_volume > 0)
+        # Compare unrounded prices at the exact 0.2% boundary, rather than a
+        # rounded percentage or the volume's moving average.
+        df["Is_Distribution"] = ((df["Close"] <= previous_close * .998) & valid_volume & (df["Volume"] > previous_volume)).fillna(False)
+    else:
+        df["Is_Distribution"] = (is_down & high_volume).fillna(False)
     df["Is_Stall"] = (
         (~is_down)
         & (df["Pct_Change"] < 0.5)
         & (df["Volume"] >= previous_volume * 0.95)
         & (df["Closing_Range"] < 0.5)
     ).fillna(False)
-    df["Dist_Count_25"] = _count_active_distribution_days(df["Is_Distribution"], df["Close"], 25, 6.0)
+    df["Dist_Count_25"] = _count_active_distribution_days(
+        df["Is_Distribution"], df["Close"], 25, 5.0 if logic == "ibd" else 6.0,
+        high=df["High"] if logic == "ibd" else None,
+    )
     df["Stall_Count_10"] = df["Is_Stall"].rolling(10, min_periods=1).sum().fillna(0).astype(int)
     return df
 
@@ -252,6 +275,8 @@ def add_market_structure(frame: pd.DataFrame) -> tuple[pd.DataFrame, list[Market
     latest_high_dates: list[str | None] = [None] * row_count
     latest_lows: list[float | None] = [None] * row_count
     latest_low_dates: list[str | None] = [None] * row_count
+    latest_high_confirmed: list[str | None] = [None] * row_count
+    latest_low_confirmed: list[str | None] = [None] * row_count
 
     high = df["High"].to_numpy(dtype=float)
     low = df["Low"].to_numpy(dtype=float)
@@ -379,9 +404,11 @@ def add_market_structure(frame: pd.DataFrame) -> tuple[pd.DataFrame, list[Market
         if confirmed_highs:
             latest_highs[index] = confirmed_highs[-1].pivot_price
             latest_high_dates[index] = confirmed_highs[-1].pivot_date
+            latest_high_confirmed[index] = confirmed_highs[-1].confirmation_date
         if confirmed_lows:
             latest_lows[index] = confirmed_lows[-1].pivot_price
             latest_low_dates[index] = confirmed_lows[-1].pivot_date
+            latest_low_confirmed[index] = confirmed_lows[-1].confirmation_date
 
     df["Market_Structure"] = structures
     df["High_Structure"] = high_structures
@@ -390,6 +417,8 @@ def add_market_structure(frame: pd.DataFrame) -> tuple[pd.DataFrame, list[Market
     df["Latest_Swing_High_Date"] = latest_high_dates
     df["Latest_Swing_Low"] = latest_lows
     df["Latest_Swing_Low_Date"] = latest_low_dates
+    df["Latest_Swing_High_Confirmed_At"] = latest_high_confirmed
+    df["Latest_Swing_Low_Confirmed_At"] = latest_low_confirmed
     return df, swings
 
 
@@ -437,8 +466,11 @@ def add_phase_warning_counts(
 def _compute_ampel_frame(
     frame: pd.DataFrame,
     *,
-    logic: MarketAmpelLogic = "current",
+    logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC,
 ) -> pd.DataFrame:
+    if logic == "ibd":
+        from app.domain.market.ibd_cycle import compute_ibd_cycle
+        return compute_ibd_cycle(frame)
     df = frame.copy()
     row_count = len(df)
     ibd_logic = logic == "ibd"
@@ -535,6 +567,9 @@ def _compute_ampel_frame(
         uptrend_structure_low = None
         ftd_negated = False
         clear_startschuss_state()
+
+    def has_higher_volume(index: int) -> bool:
+        return _is_finite(volume[index]) and _is_finite(volume[index - 1]) and volume[index] > volume[index - 1] > 0
 
     def correction_detected(index: int) -> bool:
         lookback = max(0, index - (59 if ibd_logic else 60))
@@ -686,8 +721,7 @@ def _compute_ampel_frame(
             clear_state()
         elif phase == "gelb_rally_unter_druck":
             if (anchor_idx is not None and index >= anchor_idx + 3
-                and daily_pct >= 1.0 and _is_finite(volume[index])
-                and volume[index] > volume[index - 1]
+                and daily_pct >= 1.0 and has_higher_volume(index)
                 and floor_mark is not None and low[index] >= floor_mark):
                 phase = "gelb_startschuss"
                 startschuss_idx = index
@@ -729,7 +763,7 @@ def _compute_ampel_frame(
                 and floor_mark is not None
                 and index >= anchor_idx + earliest_start_offset
                 and daily_pct >= 1.0
-                and volume[index] > volume[index - 1]
+                and has_higher_volume(index)
                 and low[index] >= floor_mark
             ):
                 phase = "gelb_startschuss"
@@ -765,7 +799,7 @@ def _compute_ampel_frame(
                 )
                 if (
                     daily_pct >= 1.0
-                    and volume[index] > volume[index - 1]
+                    and has_higher_volume(index)
                     and startschuss_low is not None
                     and close[index] >= startschuss_low
                 ):
@@ -932,9 +966,12 @@ def _count_active_distribution_days(
     close: pd.Series,
     window_days: int = 25,
     recovery_gain_pct: float = 6.0,
+    *,
+    high: pd.Series | None = None,
 ) -> pd.Series:
     mask = distribution_mask.fillna(False).astype(bool).to_numpy()
     close_values = pd.to_numeric(close, errors="coerce").to_numpy(dtype=float)
+    recovery_values = pd.to_numeric(high if high is not None else close, errors="coerce").to_numpy(dtype=float)
     recovery_factor = 1.0 + max(float(recovery_gain_pct), 0.0) / 100.0
     counts: list[int] = []
 
@@ -952,7 +989,7 @@ def _count_active_distribution_days(
                 and recovery_factor > 1.0
                 and index > distribution_index
             ):
-                later = close_values[distribution_index + 1 : index + 1]
+                later = recovery_values[distribution_index + 1 : index + 1]
                 later = later[np.isfinite(later)]
                 recovered = bool(len(later) and later.max() >= ref_close * recovery_factor)
             if not recovered:
@@ -1041,8 +1078,18 @@ def _trend_ampel_point(index: Any, row: pd.Series) -> TrendAmpelPoint:
         powertrend_sma50_rising_1d=_safe_bool(row.get("SMA50_Rising_1D")),
         powertrend_positive_or_flat_day=_safe_bool(row.get("Positive_Or_Flat_Day")),
         powertrend_reason=_safe_str(row.get("PowerTrend_Reason")),
-        logic=str(row.get("Ampel_Logic") or "current"),  # type: ignore[arg-type]
+        logic=str(row.get("Ampel_Logic") or DEFAULT_MARKET_AMPEL_LOGIC),  # type: ignore[arg-type]
         price_data_complete=bool(row.get("OHLC_Complete", True)),
+        rolling_dist_count_25=_safe_int(row.get("Rolling_Dist_Count_25", row.get("Dist_Count_25"))),
+        active_dist_count=_safe_int(row.get("Active_Dist_Count")) if _safe_float(row.get("Active_Dist_Count")) is not None else None,
+        distribution_cycle_start_date=_safe_str(row.get("Distribution_Cycle_Start_Date")),
+        trend_quality_confirmed=bool(_safe_bool(row.get("Trend_Quality_Confirmed"))),
+        trend_quality_since=_safe_str(row.get("Trend_Quality_Since")),
+        established_since=_safe_str(row.get("Established_Since")),
+        phase_reason_code=_safe_str(row.get("Phase_Reason_Code")),
+        true_closing_range=_safe_float(row.get("True_Closing_Range")),
+        latest_swing_high_confirmed_at=_safe_str(row.get("Latest_Swing_High_Confirmed_At")),
+        latest_swing_low_confirmed_at=_safe_str(row.get("Latest_Swing_Low_Confirmed_At")),
     )
 
 

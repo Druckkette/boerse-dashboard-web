@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { LineChartCard } from "@/components/ui/line-chart-card";
@@ -139,7 +141,7 @@ function BreadthSignalCard({
   return (
     <div className={["rounded border bg-[var(--panel)] p-4", cardClass(tone)].join(" ")}>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="text-xs uppercase text-[var(--muted)]">{title}</div>
+        <div className="text-xs uppercase text-[var(--muted)]"><GlossaryLabel text={title} /></div>
         <StatusChip tone={tone}>{toneLabel(tone)}</StatusChip>
       </div>
       <div className={["text-2xl font-semibold tracking-normal tabular-nums", toneText(tone)].join(" ")}>{status}</div>

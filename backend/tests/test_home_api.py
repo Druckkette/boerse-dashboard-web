@@ -148,8 +148,9 @@ def home_market_sources(monkeypatch):
 def test_home_mixed_index_phases_do_not_claim_the_whole_market_is_red(home_market_sources):
     home, _trends, calls = home_market_sources
     summary = home._market_summary()
-    assert summary["phase"] == "mixed"
-    assert summary["phase_label"] == "Uneinheitlich"
+    assert summary["phase"] is None
+    assert summary["index_isolated"] is True
+    assert summary["phase_label"] == "Eigenständige Indexampeln"
     assert summary["status"] == "available"
     assert [i["phase"] for i in summary["indices"]] == ["rot", "gelb_startschuss", "rot"]
     assert "Nasdaq Composite: Startschuss" in summary["summary"]
@@ -157,11 +158,13 @@ def test_home_mixed_index_phases_do_not_claim_the_whole_market_is_red(home_marke
 
 
 @pytest.mark.parametrize("phase", ["rot", "gelb_startschuss", "gruen", "aufwaertstrend", "gelb_trend_unter_druck", "neutral"])
-def test_home_uniform_phase_requires_all_three_current_indices(home_market_sources, phase):
+def test_home_matching_phases_still_remain_independent_indices(home_market_sources, phase):
     home, trends, _calls = home_market_sources
     for trend in trends.values():
         trend.phase = phase
-    assert home._market_summary()["phase"] == phase
+    summary = home._market_summary()
+    assert summary["phase"] is None
+    assert all(index["phase"] == phase for index in summary["indices"])
 
 
 @pytest.mark.parametrize("unavailable", [None, RuntimeError("source unavailable"), "stale", "incomplete"])
@@ -368,7 +371,12 @@ def test_new_watchlist_candidate_has_explicit_chance_label(monkeypatch):
 @pytest.mark.parametrize("previous_date,complete,expected", [("2026-09-25", True, "gruen"), ("2026-09-24", True, None), ("2026-09-25", False, None)])
 def test_home_phase_change_uses_complete_adjacent_shared_calculation(monkeypatch, previous_date, complete, expected):
     from app.services import market
-    monkeypatch.setattr(market, "_cached_trend_ampel_points", lambda *a, **k: [SimpleNamespace(date=previous_date, phase="gruen", price_data_complete=complete), SimpleNamespace(date="2026-09-28", phase="gelb_rally_unter_druck", price_data_complete=True)])
+    points = [
+        SimpleNamespace(date=previous_date, phase="gruen", price_data_complete=complete, anchor_date=None),
+        SimpleNamespace(date="2026-09-28", phase="gelb_rally_unter_druck", price_data_complete=True,
+                        anchor_date=None, phase_reason="FTD negiert"),
+    ]
+    monkeypatch.setattr(market, "_cached_trend_ampel_points", lambda *a, **k: points)
     monkeypatch.setattr(market, "_trend_ampel_metrics", lambda point, **k: {"ticker": "^GSPC", "as_of": point.date, "phase": point.phase, "phase_label": "Rally unter Druck"})
     trend = market._market_trend_ampel_for_ticker("^GSPC", lookback_days=550, logic="ibd")
     assert trend.previous_phase == expected

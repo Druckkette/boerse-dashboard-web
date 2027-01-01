@@ -1,4 +1,7 @@
 "use client";
+import { Badge } from "@/components/studio/badge";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useBetaMode } from "@/components/beta-mode-provider";
 
@@ -190,7 +193,7 @@ export function StockComparePanel() {
       ) : compareQuery.isError ? null : tickers.length < 2 ? (
         <div className="p-5 text-sm text-[var(--muted)]">Bitte mindestens zwei Ticker auswählen.</div>
       ) : rows.length === 0 ? (
-        <div className="p-5 text-sm text-[var(--muted)]">Noch keine Vergleichsdaten. Lade zuerst Prices und RS Ratings.</div>
+        <div className="p-5 text-sm text-[var(--muted)]"><GlossaryText text={"Noch keine Vergleichsdaten. Lade zuerst Prices und RS Ratings."} /></div>
       ) : (
         <div id="aktienvergleich" className="scroll-mt-32">
           <CompareTable category={category} rows={rows} />
@@ -246,7 +249,7 @@ function RawMetricsTable({ rows }: { rows: StockAssessmentCompareItem[] }) {
         <thead className="sticky top-0 bg-[var(--panel)] text-left text-xs uppercase text-[var(--muted)]">
           <tr>
             {["Ticker", "Preis", "1M", "3M", "6M", "Drawdown", "ATR", "Beta", "RS", "10-SMA", "21-EMA", "50-SMA", "200-SMA", "MA-Ordnung"].map((label) => (
-              <th key={label} className="border-b border-[var(--border)] px-4 py-3 font-medium">{label}</th>
+              <th key={label} className="border-b border-[var(--border)] px-4 py-3 font-medium"><GlossaryLabel text={label} /></th>
             ))}
           </tr>
         </thead>
@@ -345,7 +348,7 @@ function TickerCell({ row }: { row: StockAssessmentCompareItem }) {
     <Link className="group inline-flex items-center gap-2" href={`/stocks/${encodeURIComponent(row.ticker)}`}>
       <BarChart3 className="size-4 text-[var(--muted)] group-hover:text-[var(--green)]" />
       <span>
-        <span className="block font-semibold text-[var(--green)]">{row.ticker}</span>
+        <span className="flex items-center gap-2 font-semibold text-[var(--green)]"><Badge ticker={row.ticker}/>{row.ticker}</span>
         <span className="block max-w-48 truncate text-xs text-[var(--muted)]">{row.name}</span>
       </span>
     </Link>

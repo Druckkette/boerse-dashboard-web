@@ -1,5 +1,8 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
 
+
+import { useMember } from "@/components/member";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
 import { assessmentDisplayText } from "./assessment-display-text";
@@ -21,7 +24,8 @@ import type {
 } from "@/lib/types/api";
 
 export function StockFundamentalsPanel({ ticker }: { ticker: string }) {
-  const beta = useBetaMode();
+  const member = useMember();
+  const beta = useBetaMode() || !!member;
   const clean = ticker.toUpperCase();
   const queryClient = useQueryClient();
   const [refreshJobId, setRefreshJobId] = useState<string | null>(null);
@@ -245,7 +249,7 @@ function MetricTile({
 }) {
   return (
     <div className="rounded border border-[#e3e8ef] bg-[#f9fbfd] p-3">
-      <div className="text-xs uppercase text-[#687386]">{label}</div>
+      <div className="text-xs uppercase text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className={`mt-2 text-lg font-semibold ${toneText(tone)}`}>{value}</div>
       <div className="mt-1 min-h-5 text-xs leading-5 text-[#687386]">{detail}</div>
     </div>
@@ -267,7 +271,7 @@ function RuleTile({
     <div className="min-w-0 rounded-xl border border-[#e3e8ef] bg-[#f9fbfd] p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold">{label}</h3>
+          <h3 className="text-sm font-semibold"><GlossaryLabel text={label} /></h3>
           <p className="mt-2 text-sm leading-6 text-[#687386]">{detail}</p>
         </div>
         <div className="shrink-0 whitespace-nowrap"><StatusChip tone={tone}>{value}</StatusChip></div>
@@ -297,11 +301,11 @@ function HistoryPanel({
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold">
             <span className="text-[#0f766e]">{icon}</span>
-            <h3>{title}</h3>
+            <h3><GlossaryLabel text={title} /></h3>
           </div>
           <p className="mt-2 text-xs leading-5 text-[#687386]">{description}</p>
         </div>
-        <div className="shrink-0 whitespace-nowrap"><StatusChip tone={tone}>{assessmentDisplayText(chip)}</StatusChip></div>
+        <div className="shrink-0 whitespace-nowrap"><StatusChip tone={tone}><GlossaryLabel text={assessmentDisplayText(chip)} /></StatusChip></div>
       </div>
       <div className="mt-4">{children}</div>
     </div>
@@ -410,8 +414,8 @@ function HistoryTable({ columns, rows }: { columns: string[]; rows: string[][] }
     <>
     <div className="space-y-3 sm:hidden">
       {rows.map((row, rowIndex) => <div key={rowIndex} className="rounded-xl border border-[#e3e8ef] bg-white p-3">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-[#172033]">{row[0]}</strong><span className={`rounded-md bg-[#f6f8fb] px-2 py-1 text-xs ${cellClass(row[row.length - 1], row.length - 1, row.length)}`}>{assessmentDisplayText(row[row.length - 1])}</span></div>
-        <dl className="grid grid-cols-3 gap-2">{row.slice(1, -1).map((cell, index) => <div key={index}><dt className="text-[10px] text-[#687386]">{columns[index + 1]}</dt><dd className={`mt-1 break-words text-sm tabular-nums ${cellClass(cell, index + 1, row.length)}`}>{assessmentDisplayText(cell)}</dd></div>)}</dl>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-[#172033]">{row[0]}</strong><span className={`rounded-md bg-[#f6f8fb] px-2 py-1 text-xs ${cellClass(row[row.length - 1], row.length - 1, row.length)}`}><GlossaryLabel text={assessmentDisplayText(row[row.length - 1])} /></span></div>
+        <dl className="grid grid-cols-3 gap-2">{row.slice(1, -1).map((cell, index) => <div key={index}><dt className="text-[10px] text-[#687386]">{columns[index + 1]}</dt><dd className={`mt-1 break-words text-sm tabular-nums ${cellClass(cell, index + 1, row.length)}`}><GlossaryLabel text={assessmentDisplayText(cell)} /></dd></div>)}</dl>
       </div>)}
     </div>
     <div className="hidden overflow-x-auto rounded-xl border border-[#e3e8ef] bg-white sm:block">
@@ -420,7 +424,7 @@ function HistoryTable({ columns, rows }: { columns: string[]; rows: string[][] }
         <tr>
           {columns.map((column) => (
             <th key={column} className="whitespace-nowrap border-b border-[#e3e8ef] bg-[#f0f4f8] px-3 py-3 text-[10px] font-semibold uppercase tracking-wide text-[#687386]">
-              {column}
+              <GlossaryLabel text={column} />
             </th>
           ))}
         </tr>
@@ -430,7 +434,7 @@ function HistoryTable({ columns, rows }: { columns: string[]; rows: string[][] }
           <tr key={rowIndex} className="border-b border-[#e3e8ef]">
             {row.map((cell, cellIndex) => (
               <td key={`${rowIndex}-${cellIndex}`} className={`whitespace-nowrap border-b border-[#edf0f5] px-3 py-4 ${cellIndex === 3 ? "bg-[#f6f8fb] text-base font-semibold" : ""} ${cellClass(cell, cellIndex, row.length)}`}>
-                {assessmentDisplayText(cell)}
+                <GlossaryLabel text={assessmentDisplayText(cell)} />
               </td>
             ))}
           </tr>

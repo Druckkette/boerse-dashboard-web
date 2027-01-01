@@ -1,11 +1,12 @@
 "use client";
 import { AssessmentSnapshot } from "./assessment-snapshot";
-import { useState } from "react";
+import { useState,useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { QueryState } from "@/components/ui/query-state";
-import { useUiDraft } from "@/components/ui/ui-mode-provider";
+import {StudioWatch} from "@/components/studio/watch";
+import { useUiDraft,useStudio } from "@/components/ui/ui-mode-provider";
 import {
   deskApi,
   stageLabels,
@@ -28,9 +29,19 @@ import {
 
 export function Workspace() {
   const query = useDesk();
+  const studio=useStudio();
+  const params=useSearchParams();
+  const [planning,plan]=useState(!!params.get("ticker"));
+  useEffect(()=>{
+    function navigate(){if(["#einstieg","#plaene"].includes(location.hash)||params.has("ticker")){
+      plan(true);requestAnimationFrame(()=>document.getElementById(location.hash.slice(1)||"einstieg")?.scrollIntoView());
+    }}
+    navigate();window.addEventListener("hashchange",navigate);
+    return ()=>window.removeEventListener("hashchange",navigate);
+  },[params,query.data?.revision]);
   return (
     <div className="space-y-5">
-      <DeskLinks />
+      {!studio&&<DeskLinks />}
       <QueryState
         loading={query.isLoading}
         error={query.error}
@@ -40,7 +51,8 @@ export function Workspace() {
       {query.data && (
         <>
           <Watchlists />
-          <PlanEditor />
+          {studio?<details className="studioDisclosure" open={planning} onToggle={e=>plan(e.currentTarget.open)}>
+          <summary>Einstieg planen</summary><PlanEditor/></details>:<PlanEditor/>}
           <Plans />
         </>
       )}
@@ -49,6 +61,7 @@ export function Workspace() {
 }
 
 function Watchlists() {
+  const studio=useStudio(),[tools,manage]=useState(false);
   const query = useDesk(),
     data = query.data!;
   const [selected, setSelected] = useState("default"),
@@ -100,7 +113,9 @@ function Watchlists() {
     change.mutate({ id: list.id, body: { name: list.name, items } });
   }
   return (
-    <Panel title="Meine Watchlists" id="watchlists">
+    <>
+    {studio&&<StudioWatch list={list} lists={data.watchlists} select={id=>{setSelected(id);setPicked([])}} revision={data.revision} manage={()=>manage(!tools)}/>}
+    {(!studio||tools||draft)&&<Panel title={studio?"Listen verwalten":"Meine Watchlists"} id={studio?"listenverwaltung":"watchlists"}>
       <div className="flex flex-wrap gap-2">
         {data.watchlists.map((row) => (
           <button
@@ -254,7 +269,7 @@ function Watchlists() {
           </article>
         ))}
       </div>
-      <div className="flex flex-wrap items-end gap-2">
+      {(!studio||!!shown.length)&&<div className="flex flex-wrap items-end gap-2">
         <button
           type="button"
           className="app-button"
@@ -291,7 +306,7 @@ function Watchlists() {
             {picked.length} Aktien {move ? "verschieben" : "kopieren"}
           </button>
         ))}
-      </div>
+      </div>}
       {!shown.length && (
         <p className="text-sm text-[#526174]">
           Keine Aktien für diese Auswahl.
@@ -443,7 +458,8 @@ function Watchlists() {
           </div>
         </form>
       )}
-    </Panel>
+    </Panel>}
+    </>
   );
 }
 

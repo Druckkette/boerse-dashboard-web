@@ -19,6 +19,7 @@ from app.workers.tasks import smart_refresh_market_data as smart_module
 @pytest.fixture(autouse=True)
 def reset_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
     job_repository.clear_memory_jobs()
+    monkeypatch.setattr(smart_module, "refresh_industry_group_rs", lambda **kw: {"ok": True})
     monkeypatch.setattr(smart_module, "refresh_portfolio_curve_prices", lambda: {"ok": True})
     monkeypatch.setattr(smart_module, "plan_report_work", lambda **kwargs: 0)
     monkeypatch.setattr(
@@ -371,7 +372,8 @@ def test_smart_refresh_task_skips_13f_without_sec_user_agent(monkeypatch: pytest
     job = job_repository.create_job("smart_refresh_market_data", {"mode": "smart", "inline_reports": True})
     result = smart_module.smart_refresh_market_data.run(job.job_id, job.payload)
 
-    assert result["ok"] is True
+    assert result["ok"] is False
+    assert result["partial"] is True
     assert result["results"]["refresh_sec13f"]["skipped"] is True
     assert "SEC_USER_AGENT" in result["results"]["refresh_sec13f"]["reason"]
 
@@ -452,7 +454,7 @@ def test_short_ipo_history_marks_smart_refresh_partial_not_failed(monkeypatch: p
     result = smart_module.smart_refresh_market_data.run(job.job_id, job.payload)
     updated = job_repository.get_job(job.job_id)
 
-    assert result["ok"] is True
+    assert result["ok"] is False
     assert result["partial"] is True
     assert result["results"]["position_monitor"]["unavailable_tickers"] == ["SPCX"]
     assert updated is not None
@@ -529,6 +531,8 @@ def test_scheduled_smart_refresh_runs_market_snapshot_path(monkeypatch: pytest.M
 
 
 def test_smart_refresh_fundamentals_are_batched_and_deferred(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(smart_module, "read_attempts", lambda: {})
+    monkeypatch.setattr(smart_module, "record_attempt", lambda *a, **k: None)
     calls: list[str] = []
 
     monkeypatch.setattr(smart_module, "get_data_diagnostics", lambda: _diagnostics())
@@ -571,7 +575,7 @@ def test_smart_refresh_fundamentals_are_batched_and_deferred(monkeypatch: pytest
     updated = job_repository.get_job(job.job_id)
 
     fundamentals = result["results"]["refresh_fundamentals"]
-    assert result["ok"] is True
+    assert result["ok"] is False
     assert result["partial"] is True
     assert result["partial_actions"] == ["refresh_fundamentals"]
     assert calls == ["AAA", "BBB"]
@@ -695,3 +699,75 @@ def test_utc_assessment_stays_current_when_local_calendar_is_already_tomorrow(mo
     assert smart_module.build_smart_refresh_plan(diagnostics=_diagnostics(),
         freshness=_freshness(prices="fresh", breadth="fresh", rs="fresh", sell_ranking="fresh"),
         universe_status=_universe(), payload={"universe": "us_common_stocks"}) == []
+
+
+@pytest.mark.parametrize("prices,expected", [
+    ("fresh", ["refresh_breadth"]),
+    ("stale", ["refresh_market_prices", "refresh_breadth"]),
+])
+def test_manual_breadth_plan_limits_work_to_prices_and_breadth(prices, expected):
+    plan = smart_module.build_smart_refresh_plan(
+        diagnostics=_diagnostics(open_positions_count=1),
+        freshness=_freshness(prices=prices, breadth="fresh", rs="stale", sell_ranking="stale"),
+        universe_status=_universe(),
+        payload={"scope": "market_breadth"},
+    )
+    assert [action.key for action in plan] == expected
+    if prices == "stale":
+        assert plan[0].payload["only_missing_quotes"] is True
+        assert plan[0].payload["skip_portfolio_curve"] is True
+
+
+@pytest.mark.parametrize("ratio,expected", [
+    (0.9599, ["refresh_market_prices", "refresh_breadth"]),
+    (0.99, []),
+])
+def test_morning_coverage_repair_retries_fresh_prices_until_target(ratio, expected):
+    freshness = _freshness(prices="fresh", breadth="fresh", rs="fresh", sell_ranking="fresh")
+    next(item for item in freshness.services if item.name == "prices").metadata = {"coverage_ratio": ratio}
+    plan = smart_module.build_smart_refresh_plan(
+        diagnostics=_diagnostics(), freshness=freshness, universe_status=_universe(),
+        payload={"scope": "market_breadth", "mode": "repair", "only_missing_quotes": True},
+    )
+    assert [action.key for action in plan] == expected
+
+
+def test_assessment_recovery_skips_completed_provider_calls(monkeypatch):
+    from app.workers.market_guard import _claim
+    from uuid import uuid4
+
+    task_id = str(uuid4())
+    now = datetime.now(UTC)
+    job = job_repository.create_job("smart_refresh_market_data")
+    actions = [smart_module.SmartRefreshAction(kind, kind, kind, "", {}).as_dict()
+               for kind in ("refresh_prices", "refresh_stock_assessments")]
+    job_repository.mark_running(job.job_id, step="Aktien bewerten 3400/5521")
+    job_repository.update_progress(job.job_id, progress=80, step="Aktien bewerten 3400/5521",
+        result={"actions": actions, "results": {"refresh_prices": {"ok": True}}, "skipped": []})
+    assert _claim(task_id, job.job_id, {}, now)[1] == "delay"
+    assert _claim(task_id, job.job_id, {}, now)[1] == "run"
+    calls = []
+    monkeypatch.setattr(smart_module, "_run_action",
+                        lambda job_id, action, **kw: calls.append(action.key) or {"ok": True})
+    monkeypatch.setattr(smart_module, "get_freshness", lambda: FreshnessResponse(generated_at=now, services=[]))
+    result = smart_module._execute_market(job.job_id, {})
+    assert calls == ["refresh_stock_assessments"]
+    assert result["resumed_screening"] and result["results"]["refresh_prices"]["ok"]
+    assert _claim(task_id, job.job_id, {}, now)[1] == "closed"
+
+
+def test_rs_source_is_central_at_planning_and_execution(monkeypatch):
+    monkeypatch.setattr(smart_module, "configured_rs_source", lambda: "csv_latest")
+    plan = smart_module.build_smart_refresh_plan(
+        diagnostics=_diagnostics(),
+        freshness=_freshness(prices="fresh", breadth="fresh", rs="missing", sell_ranking="fresh"),
+        universe_status=_universe(),
+        payload={"rating_source": "computed"},
+    )
+    action = next(item for item in plan if item.job_type == "refresh_relative_strength")
+    assert action.payload["rating_source"] == "csv_latest"
+    monkeypatch.setattr(smart_module, "configured_rs_source", lambda: "computed")
+    monkeypatch.setattr(smart_module, "resolve_universe_tickers", lambda **kwargs: ["TEST"])
+    monkeypatch.setattr(smart_module, "refresh_relative_strength_ratings", lambda **kwargs: kwargs)
+    result = smart_module._run_action("test", action, result={}, action_index=1, total_actions=1)
+    assert result["source"] == "computed"

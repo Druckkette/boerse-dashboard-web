@@ -51,6 +51,11 @@ def stop_transition(
             "triggered": False,
             "generation": int(state.get("generation", 0)) + 1,
         }
+    # Keep the wording independent of daily/interval/manual rearming. Existing
+    # positions already carry delivery evidence, so they need no state migration.
+    state.setdefault("breach_notified", bool(state.get("last_sent_at") or state.get("triggered")))
+    if price > stop:
+        state["breach_notified"] = False
     state["ticker"] = item["ticker"]
     state["identity"] = item["identity"]
     last_seen = _datetime(state.get("last_seen_at"))
@@ -96,6 +101,7 @@ def stop_transition(
     quote_at = item["quote_at"]
     alert = {
         "kind": "stop",
+        "reason": "stop_ongoing" if state["breach_notified"] else "stop_reached",
         "ticker": item["ticker"],
         "name": item["name"],
         "current_price": price,
@@ -147,7 +153,12 @@ def deliver_stop_alerts(items, sender, *, now=None, preferences=None, additional
                     sent = alert["alert_id"] in delivery.get("sent_alert_ids", [])
                     accepted = sent or alert["alert_id"] in delivery.get("accepted_alert_ids", [])
                     if accepted:
-                        state.update(triggered=True, last_sent_at=now.isoformat(), retry_at=None)
+                        state.update(
+                            triggered=True,
+                            breach_notified=True,
+                            last_sent_at=now.isoformat(),
+                            retry_at=None,
+                        )
                         result["accepted"] += 1
                         result["sent"] += int(sent)
                     else:

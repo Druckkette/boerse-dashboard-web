@@ -1,0 +1,5 @@
+# Börsen-Dashboard auf dem Mac mini
+
+Es gibt ein Dashboard mit persönlichem Bereich für alle und zentraler Verwaltung ausschließlich für das fest zugeordnete Administratorkonto. Änderungen an Bedienung, Navigation, Auswertungen, Berechnungen, Datenquellen, Aufträgen und Fehlerbehandlung für alle berechtigten Rollen umsetzen und testen. Gleiche fachliche Eingaben müssen gleiche Ergebnisse liefern. Unterschiede bei Konten, Rechten und Datenzugriff ausdrücklich prüfen. Persönliche Daten, gespeicherte Designs und Geheimnisse getrennt halten.
+
+Der gemeinsame Quellstand liegt hier in backend/app und frontend. Keine alten Arbeitskopien oder einzelnen Produktionscontainer als neue Quelle verwenden. Für den Mac mini gilt infra/mini/README.md. Freigaben nur gemeinsam über python3 infra/mini/release.py --apply. Danach --status und die betroffenen Funktionen in beiden Rollen prüfen. Administration, externe Schlüssel und zentrale Wartungsfunktionen bleiben geschützt. Bei Schemaänderungen bestehende Kontenschemata berücksichtigen.

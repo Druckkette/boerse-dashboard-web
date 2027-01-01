@@ -24,6 +24,8 @@ from app.services import fundamentals as fundamentals_service
 
 def test_compute_fundamental_enrichment_detects_growth_and_acceleration() -> None:
     raw = {
+        "AnnualDilutedEPS": pd.Series({pd.Timestamp(f"{year}-12-31"): val
+                                       for year, val in [(2025, 7.2), (2024, 5.2), (2023, 3.37), (2022, 2.5)]}),
         "DilutedEPS": pd.Series(
             {
                 pd.Timestamp("2026-03-31"): 2.40,
@@ -74,7 +76,7 @@ def test_compute_fundamental_enrichment_detects_growth_and_acceleration() -> Non
                 pd.Timestamp("2025-06-30"): 38.0,
             }
         ),
-        "StockholdersEquity": pd.Series({pd.Timestamp("2026-03-31"): 320.0}),
+        "StockholdersEquity": pd.Series({pd.Timestamp("2026-03-31"): 320.0, pd.Timestamp("2025-03-31"): 320.0}),
     }
 
     enrichment = compute_fundamental_enrichment("LEAD", raw, notes=["FMP stable", "SEC ergaenzt"])
@@ -101,7 +103,7 @@ def test_compute_fundamental_enrichment_detects_growth_and_acceleration() -> Non
     assert enrichment.metadata["series_lengths"]["DilutedEPS"] == 17
 
 
-def test_annual_growth_falls_back_to_quarterly_totals_when_annual_series_is_incomplete() -> None:
+def test_annual_growth_fills_only_missing_years_with_quarterly_totals() -> None:
     raw = {
         "AnnualTotalRevenue": pd.Series({pd.Timestamp("2025-12-31"): 1000.0}),
         "TotalRevenue": pd.Series(
@@ -129,9 +131,12 @@ def test_annual_growth_falls_back_to_quarterly_totals_when_annual_series_is_inco
     points = annual_yoy_growth(raw, "revenue")
 
     assert [point.label for point in points] == ["2025", "2024", "2023"]
-    assert [point.current for point in points] == [940.0, 740.0, 580.0]
+    assert [point.current for point in points] == [1000.0, 740.0, 580.0]
     assert [point.previous for point in points] == [740.0, 580.0, 420.0]
-    assert [point.growth_pct for point in points] == [27.0, 27.6, 38.1]
+    assert [point.growth_pct for point in points] == [35.1, 27.6, 38.1]
+    raw["AnnualTotalRevenue"] = pd.Series({pd.Timestamp("2025-06-30"): 1111.0})
+    fiscal = annual_yoy_growth(raw, "revenue")
+    assert len(fiscal) == 1 and fiscal[0].current == 1111.0 and fiscal[0].previous is None
 
 
 def test_growth_series_rescues_missing_quarterly_eps_statement_values() -> None:
@@ -197,7 +202,7 @@ def test_sec_eps_extraction_ignores_ytd_and_annual_values() -> None:
     assert series.to_dict() == {pd.Timestamp("2025-10-26"): 1.3}
 
 
-def test_sec_quarterly_series_derives_missing_fiscal_q4_from_annual_minus_ytd() -> None:
+def test_sec_derives_only_additive_flows_for_missing_fiscal_q4() -> None:
     facts = {
         "EarningsPerShareDiluted": {
             "units": {
@@ -254,16 +259,25 @@ def test_sec_quarterly_series_derives_missing_fiscal_q4_from_annual_minus_ytd() 
         duration_min=75,
         duration_max=110,
     )
-    raw = {"DilutedEPS": series} if series is not None else {}
-    points = compute_fundamental_enrichment("NVDA", raw, notes=["SEC ergaenzt"]).eps_quarter_history
+    assert series.to_dict() == {pd.Timestamp("2025-10-26"): 1.3}
+    rows = facts["EarningsPerShareDiluted"]["units"]["USD/shares"]
+    revenue = _extract_sec_quarterly_series(
+        {"Revenues": {"units": {"USD": rows}}}, concepts=["Revenues"],
+        unit_keys=["USD"], duration_min=75, duration_max=110)
+    assert revenue.loc[pd.Timestamp("2026-01-25")] == 1.76
+    assert revenue.loc[pd.Timestamp("2025-01-26")] == 0.9
+    rows.append(dict(rows[2], start="2025-10-27", val=1.81))
+    direct = _extract_sec_quarterly_series(
+        facts, concepts=["EarningsPerShareDiluted"], unit_keys=["USD/shares"],
+        duration_min=75, duration_max=110)
+    assert direct.loc[pd.Timestamp("2026-01-25")] == 1.81
 
-    assert series is not None
-    assert series.loc[pd.Timestamp("2026-01-25")] == 1.76
-    assert series.loc[pd.Timestamp("2025-01-26")] == 0.9
-    assert points[0]["fiscal_period"] == "2026 Q1"
-    assert points[0]["eps_current_quarter"] == 1.76
-    assert points[0]["eps_same_quarter_last_year"] == 0.9
-    assert points[0]["eps_growth_yoy_pct"] == 95.6
+
+def test_eps_never_sums_quarters_or_overrides_reported_annual_values():
+    raw = {"DilutedEPS": pd.Series(1., index=pd.date_range("2022-03-31", periods=16, freq="QE"))}
+    assert not annual_yoy_growth(raw, "eps")
+    raw["AnnualDilutedEPS"] = pd.Series({pd.Timestamp("2025-12-31"): 4.5, pd.Timestamp("2024-12-31"): 3.0})
+    assert annual_yoy_growth(raw, "eps")[0].growth_pct == 50.0
 
 
 def test_yfinance_statement_history_parses_eps_and_revenue_histories() -> None:

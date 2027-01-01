@@ -1,6 +1,6 @@
 """Canonical source order for each independently refreshed data group."""
 SOURCE_PRIORITY = {
-    "statements": ("local_snapshot", "sec_bulk_cache", "sec_companyfacts_live", "yfinance", "fmp"),
+    "statements": ("local_snapshot", "sec_bulk_cache", "sec_companyfacts_live", "yfinance", "fmp", "alpha_vantage"),
     "beta": ("local_price_cache", "yfinance"),
     "earnings_date": ("nasdaq", "yfinance", "fmp"),
 }

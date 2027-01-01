@@ -10,15 +10,15 @@ from io import StringIO
 
 import pandas as pd
 from app.services.money import conversion, money_sum
+from app.services.portfolio_day import portfolio_day
 
 from app.data_sources.yfinance_client import fetch_after_hours_quotes
 from app.repositories import portfolio as portfolio_repository
 from app.repositories import prices as prices_repository
 from app.repositories import fundamentals as fundamentals_repository
 from app.repositories import market as market_repository
-from app.repositories import relative_strength as relative_strength_repository
+from app.services.relative_strength import get_stock_rs_rating
 from app.domain.portfolio.trade_republic import (
-    TradeRepublicPosition as DomainTradeRepublicPosition,
     NON_SHARE_TYPES,
     POSITION_ASSET_CLASSES,
     SHARE_DECREASE_TYPES,
@@ -58,6 +58,7 @@ from app.schemas import (
     PortfolioCashFlowsResponse,
     PortfolioCurvePoint,
     PortfolioCurveResponse,
+    PortfolioDay,
     PortfolioImportRequest,
     PortfolioImportResponse,
     PortfolioImportHistoryItem,
@@ -186,6 +187,7 @@ def get_portfolio_positions(
         risk_contribution = _risk_contribution(weight_pct=weight_pct, beta_balancer_score=beta_balancer_score)
         position_loss_risk = _position_loss_risk(row)
         daily_change = _position_daily_change(row, price_series.get(row.ticker, []))
+        quote = _position_quote_status(row)
         positions.append(
             PortfolioPosition(
                 position_id=row.position_id,
@@ -215,6 +217,7 @@ def get_portfolio_positions(
                 status=_status_for_position(pnl_pct, atr_pct),
                 pnl_abs=pnl_abs,
                 **daily_change,
+                **quote,
                 currency=row.currency,
                 buy_date=row.buy_date.isoformat() if row.buy_date else None,
                 pivot_tag=row.pivot_tag.isoformat() if row.pivot_tag else None,
@@ -226,6 +229,17 @@ def get_portfolio_positions(
             )
         )
     return positions
+
+
+def _position_quote_status(row) -> dict:
+    from app.services.market_calendar import completed_ticker_market_session
+
+    day = getattr(row, "current_price_date", None)
+    now = datetime.now(UTC)
+    if row.current_price_source != "price_cache" or day is None or day > now.date():
+        return {"quote_status": "missing"}
+    expected = completed_ticker_market_session(row.ticker, now).date
+    return {"quote_as_of": day.isoformat(), "quote_status": "stale" if day < expected else "current"}
 
 
 def _position_daily_change(row, points) -> dict:
@@ -255,19 +269,14 @@ def _position_daily_change(row, points) -> dict:
                 daily_pnl_pct=(latest_close / previous_close - 1) * 100)
 
 
-def _portfolio_daily_change_kpi(positions: list[PortfolioPosition], currency: str) -> KpiCard:
-    covered = [position for position in positions if position.daily_pnl_abs is not None]
-    same_currency = len({position.currency for position in positions}) == 1
-    if len(covered) != len(positions) or not positions or not same_currency:
-        detail = f"Vergleichsdaten: {len(covered)}/{len(positions)} Positionen" if same_currency else "Unterschiedliche Positionswährungen"
-        return KpiCard(label="Gewinn/Verlust zum Vortagsschluss", value="n/a", detail=detail, tone="warning")
-    change = sum(position.daily_pnl_abs for position in covered)
-    baseline = sum(position.previous_close * position.shares for position in covered)
-    percent = change / baseline * 100 if baseline > 0 else 0
-    dates = sorted({position.price_as_of for position in covered})
-    date_label = dates[0] if len(dates) == 1 else f"{dates[0]}–{dates[-1]}"
-    return KpiCard(label="Gewinn/Verlust zum Vortagsschluss", value=f"{change:+,.2f} {covered[0].currency}",
-                   detail=f"{percent:+.2f}% · offene Positionen · Kursstand {date_label}", tone="good" if change >= 0 else "bad")
+def _portfolio_daily_change_kpi(day: PortfolioDay | None, currency: str) -> KpiCard:
+    label = "Gewinn/Verlust zum Vortagsschluss"
+    if day is None or day.amount is None:
+        return KpiCard(label=label, value="n/a", detail="Vergleichsdaten unvollständig", tone="warning")
+    percent = f"{day.percent:+.2f}% · " if day.percent is not None else ""
+    return KpiCard(label=label, value=f"{day.amount:+,.2f} {currency}",
+                   detail=f"{percent}Depot inkl. Cash · Kursstand {day.date}",
+                   tone="good" if day.amount > 0 else "bad" if day.amount < 0 else "neutral")
 
 
 def get_portfolio_snapshot() -> PortfolioSnapshotResponse:
@@ -283,6 +292,8 @@ def get_portfolio_snapshot() -> PortfolioSnapshotResponse:
         fx_rate = get_eur_usd_rate()
         cash = round(float(eur_to_usd(cash, rate=fx_rate) or 0.0), 2)
     total = invested + cash
+    now = datetime.now(UTC)
+    day = portfolio_day(positions, total, display_currency, now, TR_EXTERNAL_FLOW_TYPES)
     portfolio_atr_pct = (
         sum(position.weight_pct * float(position.atr_pct) for position in positions) / 100
         if positions and all(position.atr_pct is not None for position in positions)
@@ -296,13 +307,13 @@ def get_portfolio_snapshot() -> PortfolioSnapshotResponse:
     position_loss_values = [position.position_loss_risk * conversion(position.currency, display_currency).rate if position.position_loss_risk is not None else None for position in positions]
     max_depot_loss_available = bool(positions) and all(value is not None for value in position_loss_values)
     max_depot_loss_abs = sum(float(value or 0.0) for value in position_loss_values) if max_depot_loss_available else None
-    max_depot_loss_pct = max_depot_loss_abs / total * 100 if total and max_depot_loss_abs is not None else 0.0
+    max_depot_loss_pct = max_depot_loss_abs / total * 100 if total > 0 and max_depot_loss_abs is not None else None
     stop_coverage_count = sum(position.stop_price is not None for position in positions)
     stop_coverage_total = len(positions)
     stop_coverage_pct = stop_coverage_count / stop_coverage_total * 100 if stop_coverage_total else 0.0
     has_implausible_values = any(position.current_price <= 0 or position.entry_price <= 0 for position in positions)
     has_missing_risk_values = any(position.atr_pct is None or position.beta is None for position in positions)
-    data_quality_status = "blocked" if has_implausible_values else "limited" if has_missing_risk_values else "trusted"
+    data_quality_status = "blocked" if has_implausible_values else "limited" if has_missing_risk_values or not max_depot_loss_available else "trusted"
     market_atr_pct = _market_atr_pct()
     total_pnl_abs = money_sum(position.base_pnl_abs for position in positions)
     cost_basis = invested - total_pnl_abs
@@ -316,7 +327,7 @@ def get_portfolio_snapshot() -> PortfolioSnapshotResponse:
             detail=f"{total_pnl_pct:+.1f}% ggü. Einstand",
             tone="good" if total_pnl_abs >= 0 else "bad",
         ),
-        _portfolio_daily_change_kpi(positions, display_currency),
+        _portfolio_daily_change_kpi(day, display_currency),
         KpiCard(label="Cashquote", value=f"{cash / total * 100:.1f}%" if total else "0.0%", detail=f"{cash:,.0f} {display_currency}", tone="neutral"),
         KpiCard(
             label="Portfolio ATR",
@@ -339,7 +350,7 @@ def get_portfolio_snapshot() -> PortfolioSnapshotResponse:
             tone="good" if stop_coverage_pct >= 95 else "warning" if stop_coverage_pct >= 70 else "bad",
         ),
     ]
-    if max_depot_loss_available and max_depot_loss_abs is not None:
+    if max_depot_loss_available and max_depot_loss_abs is not None and max_depot_loss_pct is not None:
         kpis.append(
             KpiCard(
                 label="Modelliertes Stopprisiko",
@@ -350,7 +361,8 @@ def get_portfolio_snapshot() -> PortfolioSnapshotResponse:
         )
     return PortfolioSnapshotResponse(
         currency=display_currency,
-        as_of=datetime.now(UTC).isoformat(),
+        day=day,
+        as_of=now.isoformat(),
         total_value=total,
         invested_value=invested,
         cash_balance=cash,
@@ -550,7 +562,7 @@ def get_buy_strength_assessment(
         )
 
     try:
-        rs_row = relative_strength_repository.get_latest_rs_rating(row.ticker)
+        rs_row = get_stock_rs_rating(row.ticker)
     except RelativeStrengthRepositoryUnavailable:
         rs_row = None
     rs_frame = _rs_frame_from_metadata(rs_row.metadata_json if rs_row else {})
@@ -1075,8 +1087,10 @@ def _buy_strength_status(passed: int, total: int, active_warnings: int) -> tuple
 def _empty_portfolio_snapshot() -> PortfolioSnapshotResponse:
     cash = portfolio_repository.get_cash_balance()
     cash_ratio = 100.0 if cash > 0 else 0.0
+    now = datetime.now(UTC)
     return PortfolioSnapshotResponse(
-        as_of=datetime.now(UTC).isoformat(),
+        day=portfolio_day([], cash, "EUR", now, TR_EXTERNAL_FLOW_TYPES),
+        as_of=now.isoformat(),
         total_value=cash,
         invested_value=0.0,
         cash_balance=cash,
@@ -1086,7 +1100,7 @@ def _empty_portfolio_snapshot() -> PortfolioSnapshotResponse:
         beta_balancer=None,
         max_depot_loss_abs=None,
         max_depot_loss_available=False,
-        max_depot_loss_pct=0.0,
+        max_depot_loss_pct=None,
         stop_coverage_count=0,
         stop_coverage_total=0,
         stop_coverage_pct=0.0,
@@ -1114,7 +1128,11 @@ def get_portfolio_curve(days: int = DEFAULT_PORTFOLIO_CURVE_DAYS, start_date: da
         try:
             tr_curve = _get_trade_republic_curve(days=days, start_date=curve_start)
         except Exception as exc:
-            return _missing_portfolio_curve(f"TR-Kurve konnte nicht berechnet werden: {exc}")
+            import logging
+            logging.getLogger(__name__).warning("TR curve calculation failed (%s)", type(exc).__name__)
+            if isinstance(exc, ValueError) and "duplicate labels" in str(exc):
+                return _missing_portfolio_curve("TR-Kurve nicht verfügbar. Mehrere Kurswerte für denselben Stichtag prüfen.")
+            return _missing_portfolio_curve("TR-Kurve konnte nicht berechnet werden. Bitte lade die Ansicht erneut. Die Buchungen bleiben erhalten.")
         if tr_curve is not None:
             return tr_curve
         elif model == "execution_history":
@@ -1250,6 +1268,22 @@ def _missing_portfolio_curve(message: str) -> PortfolioCurveResponse:
     )
 
 
+def _automatic_fund_listing(transactions):
+    """Use the verified EUR listing for auto-mapped EUR trades only."""
+    rows = [r for r in transactions if r.isin == "IE00BWBXM617"]
+    if not rows or not all(r.ticker == "SXLV.L" and r.currency == "EUR" and r.asset_class == "FUND" for r in rows):
+        return False
+    mappings = [r for r in portfolio_repository.list_isin_mapping_rows() if r.isin == "IE00BWBXM617"]
+    return bool(mappings) and all(r.source == "trade_republic" and r.ticker == "SXLV.L" for r in mappings)
+
+
+def _covered_euro_listing(series, held_days):
+    if series.empty or held_days.empty:
+        return False
+    quotes = _align_price_series_to_calendar(series, held_days, exchange="XETR")
+    return bool(quotes.notna().all() and (quotes > 0).all() and (quotes < math.inf).all())
+
+
 def _get_trade_republic_curve(days: int, start_date: date) -> PortfolioCurveResponse | None:
     try:
         transactions = portfolio_repository.list_trade_republic_transactions()
@@ -1274,6 +1308,9 @@ def _get_trade_republic_curve(days: int, start_date: date) -> PortfolioCurveResp
     fx_fallbacks: set[str] = set()
     fx_series: dict[str, pd.Series] = {}
     symbols = {row.ticker for row in transactions if row.ticker}
+    euro_fund = _automatic_fund_listing(transactions)
+    if euro_fund:
+        symbols.update({"ZPDH.DE", "EURUSD=X"})
     symbols.update(row.isin for row in transactions if row.asset_class.upper() == "DERIVATIVE" and row.isin)
     symbols.update(f"{row.currency.upper()}USD=X" for row in transactions if row.currency.upper() != "USD")
     symbols.update(f"{yahoo_quote_currency(row.ticker)}USD=X" for row in transactions if row.ticker and yahoo_quote_currency(row.ticker) != "USD")
@@ -1323,6 +1360,13 @@ def _get_trade_republic_curve(days: int, start_date: date) -> PortfolioCurveResp
                 running = 0.0
             shares.loc[shares.index >= pd.Timestamp(row.date)] = running
 
+        # Select a single continuous listing, never splice EUR and USD prices.
+        if (euro_fund and ticker == "SXLV.L"
+                and all(r.isin == "IE00BWBXM617" for r in instrument_transactions)
+                and not splits and not instrument_metadata.get("ZPDH.DE", {}).get("stock_splits")):
+            held = calendar[(calendar >= pd.Timestamp(curve_start_date)) & (shares > 1e-9)]
+            if _covered_euro_listing(cached_series("ZPDH.DE"), held):
+                ticker = label = "ZPDH.DE"
         provider_splits = [(date.fromisoformat(day), float(ratio)) for day, ratio in
             instrument_metadata.get(ticker, {}).get("stock_splits", {}).items()]
         if any(not math.isfinite(ratio) or ratio <= 0 for _, ratio in provider_splits):
@@ -1686,7 +1730,12 @@ def _align_price_series_to_calendar(series: pd.Series, calendar: pd.DatetimeInde
 
         session_start = clean.index.min() - pd.Timedelta(days=10)
         session_end = max(clean.index.max(), calendar.max()) + pd.Timedelta(days=1)
-        sessions = exchange_calendars.get_calendar(exchange, start=f"{session_start.year}-01-01", end=f"{session_end.year}-12-31").sessions_in_range(session_start, session_end)
+        # sessions_in_range validates even non-trading endpoints against the
+        # first and last *sessions*, which can lie inside the calendar year.
+        venue = exchange_calendars.get_calendar(
+            exchange, start=f"{session_start.year - 1}-12-01", end=f"{session_end.year + 1}-01-31",
+        )
+        sessions = venue.sessions_in_range(session_start, session_end)
         expected = pd.Series(sessions, index=sessions).reindex(sessions.union(calendar)).sort_index().ffill().reindex(calendar)
         # A long official exchange closure does not make the preceding closing
         # price stale. Missing prices on an actual session still remain gaps.
@@ -1733,7 +1782,7 @@ def _stored_transaction_sort_key(row: portfolio_repository.TradeRepublicStoredTr
 def calculate_position_size(payload: PortfolioPositionSizeRequest) -> PortfolioPositionSizeResponse:
     risk_budget = payload.depot_value * (payload.risk_per_position_pct / 100)
     if payload.stop_unit == "usd" and payload.stop_amount:
-        risk_per_share = payload.stop_amount
+        risk_per_share = min(payload.stop_amount, payload.buy_price)
         stop_price = max(payload.buy_price - payload.stop_amount, 0.0)
     else:
         risk_per_share = payload.buy_price * (payload.stop_pct / 100)
@@ -1746,7 +1795,9 @@ def calculate_position_size(payload: PortfolioPositionSizeRequest) -> PortfolioP
     max_weight_pct_by_balancer: float | None = None
     max_position_value_by_balancer: float | None = None
     max_shares_by_balancer: int | None = None
-    current_price = payload.current_price or payload.buy_price
+    current_price = payload.buy_price
+    if payload.stop_unit == "usd" and (payload.stop_amount or 0) > payload.buy_price:
+        warnings.append("Der Stoppabstand wurde auf den Kaufpreis begrenzt.")
 
     balancer_score = _beta_balancer_score(
         beta=payload.beta,
@@ -1775,6 +1826,13 @@ def calculate_position_size(payload: PortfolioPositionSizeRequest) -> PortfolioP
         recommended = max_shares_by_balancer
         limiting_factor = "beta_balancer"
 
+    purchasing_power = min(payload.depot_value, payload.available_cash) if payload.available_cash is not None else payload.depot_value
+    from decimal import Decimal
+    affordable = int(Decimal(str(purchasing_power)) // Decimal(str(payload.buy_price)))
+    if recommended > affordable:
+        recommended = affordable
+        limiting_factor = "purchasing_power"
+        warnings.append("Stückzahl auf die verfügbare Kaufkraft begrenzt.")
     return PortfolioPositionSizeResponse(
         risk_budget=round(risk_budget, 2),
         risk_per_share=round(risk_per_share, 4),
@@ -1818,12 +1876,12 @@ def upsert_portfolio_position(payload: PortfolioPositionWriteRequest) -> Portfol
         quote_currency=quote_currency,
     )
     row = portfolio_repository.upsert_position(write)
-    return PortfolioPositionWriteResponse(position=_position_from_row(row, invested=row.current_price * row.shares))
+    return PortfolioPositionWriteResponse(position=_position_from_row(row))
 
 
 def update_portfolio_position_stop(ticker: str, payload: PortfolioPositionStopRequest) -> PortfolioPositionWriteResponse:
-    row = portfolio_repository.update_position_stop_price(ticker, payload.stop_price)
-    return PortfolioPositionWriteResponse(position=_position_from_row(row, invested=row.current_price * row.shares))
+    row = portfolio_repository.update_position_stop_price(ticker, payload.stop_price, payload.currency)
+    return PortfolioPositionWriteResponse(position=_position_from_row(row))
 
 
 def delete_portfolio_position(ticker: str) -> PortfolioPositionDeleteResponse:
@@ -1849,7 +1907,7 @@ def sell_portfolio_position(ticker: str, payload: PortfolioSellRequest) -> Portf
     cash_balance = portfolio_repository.get_cash_balance()
     return PortfolioSellResponse(
         ticker=clean,
-        remaining_position=_position_from_row(row, invested=row.current_price * row.shares) if row else None,
+        remaining_position=_position_from_row(row) if row else None,
         transaction=_transaction_schema(transaction),
         cash_balance=cash_balance,
     )
@@ -1974,8 +2032,8 @@ def import_trade_republic_transaction_export(
     diagnostics = complete_mappings(diagnostics, open_isins={item.isin for item in open_for_lookup})
     ticker_by_isin = {item["isin"]: item["ticker"] for item in diagnostics if item.get("ticker")}
     reconstructed, skipped = reconstruct_open_positions(projection_rows, ticker_by_isin)
-    fx_rate = get_eur_usd_rate()
-    normalized_reconstructed = _trade_republic_positions_to_usd(reconstructed, fx_rate)
+    from app.repositories.tr_import import usd_basis
+    normalized_reconstructed = usd_basis(projection_rows, reconstructed, ticker_by_isin) if payload.replace_open_positions else reconstructed
     converted_isins = {item.isin for item in reconstructed if str(item.currency or "").upper() == "EUR"}
     open_mapping_isins = {item.isin for item in reconstructed}
     open_mapping_isins.update(item.isin for item in skipped if item.asset_class in POSITION_ASSET_CLASSES)
@@ -1995,7 +2053,7 @@ def import_trade_republic_transaction_export(
             buy_date=item.first_buy_date,
             broker="Trade Republic",
             account="Trade Republic",
-            note=_trade_republic_import_note(item.isin, fx_rate=fx_rate, converted=item.isin in converted_isins),
+            note=f"TR-Transaktionsimport / ISIN {item.isin}",
             warnings=[],
         )
         for item in normalized_reconstructed
@@ -2028,10 +2086,18 @@ def import_trade_republic_transaction_export(
         warnings.append("Für diese ISINs fehlt ein Yahoo-Ticker: " + ", ".join(missing_mappings))
     if skipped_positions:
         warnings.append(f"{len(skipped_positions)} offene Position(en) werden nicht automatisch importiert.")
-    if converted_isins:
-        warnings.append(
-            f"TR-EUR-Preise wurden automatisch mit EUR/USD {fx_rate.rate:.4f} ({fx_rate.source}, {fx_rate.as_of.isoformat()}) in USD umgerechnet."
-        )
+    if converted_isins and payload.replace_open_positions:
+        warnings.append("USD-Einstand mit dem letzten bestätigten EUR/USD-Kurs vor jedem Kauf berechnet.")
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row.currency, []).append(row)
+    balances = {unit: estimate_cash_balance(grouped[unit]) for unit in sorted(grouped)}
+    if any(unit != "EUR" for unit in balances):
+        warnings.append("Die Saldoanzeige umfasst nur EUR-Buchungen dieser Datei.")
+        for unit, total in balances.items():
+            if unit != "EUR":
+                amount = f"{total:.2f}".replace(".", ",")
+                warnings.append(f"Separater Buchungssaldo der Datei in {unit}: {amount} {unit}.")
 
     if payload.replace_open_positions and missing_mappings and not payload.dry_run:
         return TradeRepublicTransactionImportResponse(
@@ -2040,7 +2106,8 @@ def import_trade_republic_transaction_export(
             rows_total=len(rows),
             rows_imported=0,
             transactions_total=len(rows),
-            cash_balance_estimate=estimate_cash_balance(rows),
+            cash_balance_estimate=balances.get("EUR", 0.0),
+            cash_balance_by_currency=balances,
             positions=positions,
             mappings=mappings,
             skipped_positions=skipped_positions,
@@ -2058,7 +2125,8 @@ def import_trade_republic_transaction_export(
             rows_total=len(rows),
             rows_imported=0,
             transactions_total=len(rows),
-            cash_balance_estimate=estimate_cash_balance(rows),
+            cash_balance_estimate=balances.get("EUR", 0.0),
+            cash_balance_by_currency=balances,
             positions=positions,
             mappings=mappings,
             skipped_positions=skipped_positions,
@@ -2079,7 +2147,8 @@ def import_trade_republic_transaction_export(
         rows_total=len(rows),
         rows_imported=result.rows_imported,
         transactions_total=result.transactions_imported,
-        cash_balance_estimate=estimate_cash_balance(rows),
+        cash_balance_estimate=balances.get("EUR", 0.0),
+        cash_balance_by_currency=balances,
         positions=positions,
         mappings=mappings,
         skipped_positions=skipped_positions,
@@ -2127,77 +2196,12 @@ def update_isin_mappings(payload: IsinMappingPatchRequest) -> IsinMappingListRes
     )
 
 
-def _position_from_row(row: portfolio_repository.PortfolioPositionRow, *, invested: float) -> PortfolioPosition:
-    old_value = row.current_price * row.shares
-    row = _normalize_position_quote(row)
-    if invested == old_value:
-        invested = row.current_price * row.shares
-    market_value = row.current_price * row.shares
-    pnl_pct = (row.current_price / row.entry_price - 1) * 100 if row.entry_price else 0
-    pnl_abs = (row.current_price - row.entry_price) * row.shares if row.entry_price else 0
-    atr_pct = _atr_pct_for_ticker(row.ticker)
-    beta = _beta_for_ticker(row.ticker)
-    weight_pct = market_value / invested * 100 if invested else 100
-    market_atr_pct = _market_atr_pct()
-    beta_balancer_score = _beta_balancer_score(beta=beta, atr_pct=atr_pct, market_atr_pct=market_atr_pct)
-    position_loss_risk = _position_loss_risk(row)
-    return PortfolioPosition(
-        ticker=row.ticker,
-        name=row.name,
-        shares=row.shares,
-        entry_price=row.entry_price,
-        current_price=row.current_price,
-        market_value=market_value,
-        pnl_pct=pnl_pct,
-        weight_pct=weight_pct,
-        atr_pct=atr_pct,
-        beta=beta,
-        beta_balancer_score=beta_balancer_score,
-        risk_contribution=_risk_contribution(weight_pct=weight_pct, beta_balancer_score=beta_balancer_score),
-        position_loss_risk=position_loss_risk,
-        position_loss_risk_pct=position_loss_risk / invested * 100 if invested and position_loss_risk is not None else None,
-        status=_status_for_position(pnl_pct, atr_pct),
-        pnl_abs=pnl_abs,
-        currency=row.currency,
-        buy_date=row.buy_date.isoformat() if row.buy_date else None,
-        pivot_tag=row.pivot_tag.isoformat() if row.pivot_tag else None,
-        stop_pct=row.stop_pct,
-        stop_price=row.stop_price,
-        broker=row.broker,
-        account=row.account,
-        note=row.note,
-    )
-
-
-def _trade_republic_positions_to_usd(
-    positions: list[DomainTradeRepublicPosition],
-    fx_rate: FxRate,
-) -> list[DomainTradeRepublicPosition]:
-    normalized: list[DomainTradeRepublicPosition] = []
-    for item in positions:
-        if str(item.currency or "").upper() != "EUR":
-            normalized.append(item)
-            continue
-        normalized.append(
-            DomainTradeRepublicPosition(
-                isin=item.isin,
-                ticker=item.ticker,
-                name=item.name,
-                shares=item.shares,
-                avg_buy_price=round(float(eur_to_usd(item.avg_buy_price, rate=fx_rate) or 0.0), 6),
-                first_buy_date=item.first_buy_date,
-                currency="USD",
-                asset_class=item.asset_class,
-            )
-        )
-    return normalized
-
-
-def _trade_republic_import_note(isin: str, *, fx_rate: FxRate, converted: bool) -> str:
-    note = f"TR-Transaktionsimport / ISIN {isin}"
-    if converted:
-        note += f" / EUR-Preise mit EUR/USD {fx_rate.rate:.4f} nach USD umgerechnet"
-    return note
+def _position_from_row(row):
+    # Return exactly the same base currency and denominator as a full reload.
+    for item in get_portfolio_positions():
+        if (row.position_id and item.position_id == row.position_id) or (not row.position_id and item.ticker == row.ticker):
+            return item
+    raise PortfolioRepositoryUnavailable("Positionsstand hat sich geändert. Depot bitte neu laden.")
 
 
 def _normalize_position_quote(row, *, fx_rate=None):
@@ -2239,7 +2243,10 @@ def _normalize_trade_republic_row_to_usd(
     entry_price = float(row.entry_price)
     if position_currency == "EUR":
         rate = fx_rate or get_eur_usd_rate()
-        entry_price = float(eur_to_usd(entry_price, rate=rate) or entry_price)
+        historical = conversion("EUR", "USD", on=row.buy_date) if row.buy_date else None
+        if row.buy_date and not historical:
+            raise PortfolioRepositoryUnavailable(f"Historischer EUR/USD-Kurs für {row.ticker} fehlt.")
+        entry_price *= historical.rate if historical else rate.rate
     elif position_currency != "USD":
         converted_entry = currency_to_usd(entry_price, position_currency)
         if converted_entry is None:
@@ -2261,22 +2268,11 @@ def _normalize_trade_republic_row_to_usd(
         if converted_price is None:
             raise PortfolioRepositoryUnavailable(f"Beobachteter Kurs oder Wechselkurs für {row.ticker} fehlt.")
         current_price = float(converted_price)
-    return portfolio_repository.PortfolioPositionRow(
-        ticker=row.ticker,
-        name=row.name,
-        shares=row.shares,
+    return replace(
+        row,
         entry_price=round(entry_price, 6),
         current_price=round(float(current_price), 6),
         currency="USD",
-        buy_date=row.buy_date,
-        pivot_tag=row.pivot_tag,
-        stop_pct=row.stop_pct,
-        stop_price=row.stop_price,
-        broker=row.broker,
-        account=row.account,
-        note=row.note,
-        current_price_source=row.current_price_source,
-        position_id=row.position_id,
         current_price_currency="USD",
     )
 

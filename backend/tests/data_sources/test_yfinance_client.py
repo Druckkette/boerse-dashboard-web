@@ -207,3 +207,68 @@ def test_duplicate_daily_actions_cannot_multiply_the_adjustment_twice(monkeypatc
     monkeypatch.setattr(yf, "download", lambda *a, **k: frame)
     with pytest.raises(ValueError, match="Duplicate daily"):
         fetch_daily_price_bars("TEST")
+
+
+def test_daily_batch_rejects_unlabelled_frame_and_limits_threads(monkeypatch) -> None:
+    import yfinance as yf
+
+    def download(symbols, **kwargs):
+        assert kwargs["threads"] == 2
+        return pd.DataFrame({"Close": [101.0]}, index=[pd.Timestamp("2026-06-19")])
+
+    monkeypatch.setenv("YAHOO_DAILY_BATCH_THREADS", "2")
+    monkeypatch.setattr(yf, "download", download)
+
+    assert fetch_daily_price_bars_batch(["AAPL", "MSFT"]) == {"AAPL": [], "MSFT": []}
+
+
+def test_daily_batch_keeps_valid_symbol_when_another_has_invalid_split(monkeypatch) -> None:
+    import yfinance as yf
+
+    frame = pd.DataFrame(
+        [[101.0, 204.0, -2.0]],
+        columns=pd.MultiIndex.from_tuples([("Close", "AAPL"), ("Close", "MSFT"), ("Stock Splits", "MSFT")]),
+        index=[pd.Timestamp("2026-06-19")],
+    )
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: frame)
+
+    result = fetch_daily_price_bars_batch(["AAPL", "MSFT"])
+
+    assert result["AAPL"][0].close == 101.0
+    assert result["MSFT"] == []
+
+
+def test_daily_history_drops_impossible_ohlc(monkeypatch) -> None:
+    import yfinance as yf
+
+    frame = pd.DataFrame(
+        {"Open": [100.0, 100.0], "High": [103.0, 103.0], "Low": [99.0, 99.0], "Close": [101.0, 98.0]},
+        index=pd.to_datetime(["2026-11-04", "2026-11-05"]),
+    )
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: frame)
+
+    bars = fetch_daily_price_bars("AAPL")
+
+    assert [bar.date for bar in bars] == [date(2026, 11, 4)]
+
+
+def test_regular_session_bar_aggregates_actual_intervals_and_rejects_gaps():
+    from datetime import UTC, datetime, timedelta
+    from app.data_sources.yfinance_client import _regular_session_bar
+
+    opened = datetime(2026, 11, 6, 14, 30, tzinfo=UTC)
+    intervals = pd.DataFrame(
+        [(100, 105, 99, 104, 10), (104, 107, 103, 106, 20), (106, 108, 102, 103, 30)],
+        index=pd.date_range(opened, periods=3, freq="5min"),
+        columns=["Open", "High", "Low", "Close", "Volume"],
+    )
+    now = opened + timedelta(minutes=12)
+    params = dict(interval_minutes=5, closes_at=opened + timedelta(minutes=15))
+    bar = _regular_session_bar(intervals, opened, now, **params)
+    assert bar is not None
+    assert (bar.open, bar.high, bar.low, bar.close, bar.volume) == (100, 108, 99, 103, 60)
+    assert _regular_session_bar(intervals.iloc[[0, 2]], opened, now, **params) is None
+    assert _regular_session_bar(intervals, opened, params["closes_at"], **params) == bar
+    assert _regular_session_bar(intervals.iloc[:-1], opened, params["closes_at"], **params) is None
+    intervals.iloc[-1, 3] = 110
+    assert _regular_session_bar(intervals, opened, now, **params) is None

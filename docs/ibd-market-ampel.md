@@ -77,7 +77,7 @@ Aufwärtstrend. Sie ist keine vollständige Nachbildung von IBD Market Pulse.
   Rallyversuch; die Wartezeit bis Rally Day 4 startet erneut. Eine bloße
   Druckphase oder ein negierter früher FTD erhält dagegen den intakten Anker.
   Die IBD-Anzeige verwendet nur die Marken des aktuellen Zyklus und übernimmt
-  kein FTD-Tief aus einer abgeschlossenen Rally. Regelversion: `trend_ampel_v5`.
+  kein FTD-Tief aus einer abgeschlossenen Rally.
 
 Seit Version5 verändert reine Warnhäufung (A20) die Trendphase nicht mehr. Die Warnzahlen bleiben als Information erhalten. Die fünf Kontext-Kennzahlen ändern weder Trendampel noch Handlung; Preis- und Strukturbrüche bleiben bindend.
 
@@ -134,7 +134,7 @@ Auswertung der Primärtranskription, keine Behauptung vollständiger offizieller
 IBD-Market-Pulse-Regeln. Die gelben Farben und die getrennten frühen/stabilen
 Druckphasen sind ausdrücklich unsere Dashboard-Interpretation.
 
-Historische Kursreihen werden mit `trend_ampel_v5` neu berechnet. Ursprüngliche
+Historische Kursreihen werden mit der aktuellen Regelversion neu berechnet. Ursprüngliche
 Snapshots und archivierte Journal-Kontexte bleiben mit ihrer damaligen
 Regelversion erhalten; Rekonstruktionen verwenden einen neuen versionierten
 Fingerprint. Ein alter IBD-Snapshot wird ohne verfügbare Kursrekonstruktion
@@ -143,3 +143,26 @@ Regelversion. Beide Ampelvarianten verwenden die neue Trennung von Warnhäufung 
 Nur abgeschlossene Handelstage und echte vollständige OHLC-Kerzen bestätigen
 Negationen; fehlendes aktuelles oder vorheriges Volumen erlaubt keinen neuen
 FTD. Intraday-Kurse ändern keine bestätigte Phase.
+
+
+## Phasenwechsel und Zyklusverlauf
+
+Der letzte Phasenwechsel vergleicht die Hauptphase zweier aufeinanderfolgender
+bestätigter Tagespunkte. Die Zyklusereignisse werden separat rekonstruiert.
+Ein Bruch der Bodenmarke und ein neuer Ankertag können am selben Handelstag
+auftreten. In diesem Fall steht der Abschluss des alten Versuchs zeitlich
+vor dem neuen Ankertag. Der neue Versuch beginnt bei Rallytag 1.
+
+Die Marktampel-API liefert aktuelle Zyklusmarken, Rallytag, das letzte
+Zyklusereignis und den aus bestätigten Kursdaten rekonstruierten Verlauf.
+Die Startseite übernimmt Datum und Grund des letzten Phasenwechsels und das
+letzte Zyklusereignis aus derselben Berechnung. Die Verlaufsdaten zeigen die
+aktuelle Rekonstruktion. Für damalige Regelversionen und Datenstände dienen
+die archivierten Snapshots.
+
+`trend_ampel_v6` verlangt für Startschuss und zusätzlichen Akkumulationstag
+in beiden Varianten zwei positive, endliche Indexvolumina. In `ibd` war der
+Vergleich mit fehlendem Vortagsvolumen bereits ausgeschlossen. In `current`
+konnte ein als null repräsentierter fehlender Wert fälschlich als niedrigeres
+Vortagsvolumen zählen. Die Preis-, Zeit-, Struktur- und Risikoschwellen bleiben
+wie in Version 5.

@@ -172,9 +172,12 @@ export type Performance = {
   currency: string;
   start: string;
   end: string;
+  valuation_start?: string | null;
+  valuation_end?: string | null;
   twr_pct: number | null;
   mwr_annual_pct: number | null;
   max_drawdown_pct: number | null;
+  observed_drawdown_pct?: number | null;
   period_result: number | null;
   external_flow: number | null;
   benchmark: string;
@@ -189,6 +192,7 @@ export type Performance = {
     portfolio_index: number | null;
     benchmark_index?: number | null;
     depot_value: number | null;
+    missing_instruments?: string[];
   }[];
 };
 export const deskApi = {

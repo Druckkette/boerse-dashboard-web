@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -86,9 +86,8 @@ def create_job(
     return _with_db(lambda db: _create_job_db(db, job), fallback=lambda: _store_memory(job))
 
 
-def list_jobs(limit: int = 50) -> list[Job]:
-    reconcile_stale_jobs()
-    return _with_db(lambda db: _list_jobs_db(db, limit), fallback=lambda: _list_jobs_memory(limit))
+def list_jobs(limit: int = 50, *, personal: bool = False) -> list[Job]:
+    return _with_db(lambda db: _list_jobs_db(db, limit, personal=personal), fallback=lambda: _list_jobs_memory(limit))
 
 
 def list_active_jobs(*, reconcile_stale: bool = True) -> list[Job]:
@@ -107,8 +106,11 @@ def set_celery_task_id(job_id: str, celery_task_id: str) -> Job | None:
 
 
 def mark_running(job_id: str, *, step: str = "Gestartet") -> Job | None:
+    from celery import current_task
+    task_id = getattr(getattr(current_task, "request", None), "id", None)
     return update_job(
         job_id,
+        **({"celery_task_id": task_id} if task_id else {}),
         status="running",
         progress=5,
         current_step=step,
@@ -139,11 +141,13 @@ def update_progress(
 
 
 def mark_done(job_id: str, *, result: dict | None = None, message: str = "Abgeschlossen") -> Job | None:
+    if result and result.get("partial"):
+        message = "Teilweise abgeschlossen. " + message
     return update_job(
         job_id,
         status="done",
         progress=100,
-        current_step="Abgeschlossen",
+        current_step="Teilweise abgeschlossen" if result and result.get("partial") else "Abgeschlossen",
         message=message,
         result_json=result or {},
         finished_at=_utcnow(),
@@ -156,6 +160,7 @@ def mark_failed(job_id: str, *, error_message: str, result: dict | None = None) 
         job_id,
         status="failed",
         current_step="Fehlgeschlagen",
+        **({"progress": 100} if result and result.get("processed") else {}),
         message="Job ist fehlgeschlagen.",
         error_message=error_message,
         result_json=result or {},
@@ -187,7 +192,7 @@ def mark_skipped(job_id: str, *, message: str, result: dict | None = None) -> Jo
 
 def is_cancelled(job_id: str) -> bool:
     job = get_job(job_id)
-    return bool(job and job.status == "cancelled")
+    return job is None or job.status in {"cancelled", "failed", "skipped"}
 
 
 def active_job_exists() -> bool:
@@ -253,13 +258,25 @@ def _create_job_db(db: Session, job: Job) -> Job:
     return _row_to_schema(row)
 
 
-def _list_jobs_db(db: Session, limit: int) -> list[Job]:
+def _list_jobs_db(db: Session, limit: int, *, personal: bool = False) -> list[Job]:
     normalized_limit = max(1, min(200, limit))
+    query = select(JobModel)
+    if personal:
+        from app.members.gateway import PERSONAL_TASKS
+        query = query.where(
+            JobModel.job_type.in_(PERSONAL_TASKS),
+            JobModel.requested_by != "admin",
+            func.coalesce(JobModel.payload_json["scope"].as_string(), "").not_in(("top_daily", "late_closes")),
+            (JobModel.requested_by != SCHEDULER_REQUESTED_BY)
+            | ((JobModel.payload_json["source"].as_string() == "member")
+               & JobModel.status.in_(ACTIVE_JOB_STATUSES))
+            | JobModel.job_type.in_(("archive_portfolio_prices", "position_atr_monitor")),
+        )
     active_rows = db.scalars(
-        select(JobModel).where(JobModel.status.in_(ACTIVE_JOB_STATUSES)).order_by(JobModel.created_at.desc())
+        query.where(JobModel.status.in_(ACTIVE_JOB_STATUSES)).order_by(JobModel.created_at.desc())
     ).all()
     recent_rows = db.scalars(
-        select(JobModel)
+        query
         .where(
             (JobModel.job_type != SCHEDULED_MONITOR_JOB_TYPE)
             | (JobModel.requested_by != SCHEDULER_REQUESTED_BY)
@@ -286,9 +303,14 @@ def _get_job_db(db: Session, job_id: str) -> Job | None:
 
 
 def _update_job_db(db: Session, job_id: str, values: dict) -> Job | None:
-    row = db.scalars(select(JobModel).where(JobModel.job_id == job_id)).first()
+    row = db.scalars(select(JobModel).where(JobModel.job_id == job_id).with_for_update()).first()
+    if "started_at" in values and (row is None or row.status != "queued"):
+        from celery.exceptions import Ignore
+        raise Ignore()
     if row is None:
         return None
+    if row.status in TERMINAL_JOB_STATUSES:
+        return _row_to_schema(row)
     for key, value in values.items():
         model_key = "result_json" if key == "result" else key
         if hasattr(row, model_key):
@@ -305,7 +327,7 @@ def _active_job_exists_db(db: Session) -> bool:
 
 def _reconcile_stale_jobs_db(db: Session) -> int:
     now = _utcnow()
-    rows = db.scalars(select(JobModel).where(JobModel.status.in_(ACTIVE_JOB_STATUSES))).all()
+    rows = db.scalars(select(JobModel).where(JobModel.status.in_(ACTIVE_JOB_STATUSES)).with_for_update(skip_locked=True)).all()
     reconciled = 0
     for row in rows:
         reference = row.heartbeat_at or row.started_at or row.requested_at or row.created_at
@@ -472,12 +494,16 @@ def _row_to_schema(row: JobModel) -> Job:
     )
 
 
+class JobStoreUnavailable(RuntimeError):
+    pass
+
+
 def _with_db(callback, fallback):
     try:
         with SessionLocal() as db:
             return callback(db)
-    except SQLAlchemyError:
-        return fallback()
+    except SQLAlchemyError as exc:
+        raise JobStoreUnavailable("Jobstatus ist vorübergehend nicht verfügbar.") from exc
 
 
 def _utcnow() -> datetime:

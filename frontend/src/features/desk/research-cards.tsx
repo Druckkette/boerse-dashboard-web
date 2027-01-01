@@ -1,4 +1,7 @@
 "use client";
+import { ReasonText } from "@/features/stocks/assessment-reason";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 import Link from "next/link";
 import type { StockScreeningItem, RsRatingItem } from "@/lib/types/api";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -28,10 +31,10 @@ export function ScreeningCards({ rows }: { rows: StockScreeningItem[] }) {
             </StatusChip>
           </div>
           <p className="text-sm">
-            RS {row.rs_rating ?? "Fehlt"} · {row.warnings_count} Warnungen
+            <GlossaryText text={" RS "} />{row.rs_rating ?? "Fehlt"} · {row.warnings_count} Warnungen
           </p>
           {row.top_warning && (
-            <p className="text-sm text-amber-800">{row.top_warning}</p>
+            <p className="text-sm text-amber-800"><ReasonText text={row.top_warning} /></p>
           )}
           <p
             className={`text-sm ${row.prices_stale ? "text-amber-800" : "text-[#526174]"}`}
@@ -57,7 +60,7 @@ export function ScreeningCards({ rows }: { rows: StockScreeningItem[] }) {
                 ["Chart", row.chart_behavior_score],
               ].map(([label, value]) => (
                 <div key={label}>
-                  <dt className="text-[#526174]">{label}</dt>
+                  <dt className="text-[#526174]"><GlossaryLabel text={label} /></dt>
                   <dd className="font-semibold">
                     {typeof value === "number"
                       ? value.toLocaleString("de-DE", {
@@ -95,7 +98,7 @@ export function RsCards({ rows }: { rows: RsRatingItem[] }) {
             >
               {row.ticker}
             </Link>
-            <span className="font-semibold">RS {row.rating ?? "Fehlt"}</span>
+            <span className="font-semibold"><GlossaryText text={"RS "} />{row.rating ?? "Fehlt"}</span>
           </div>
           <p className="break-words text-sm text-[#526174]">{row.name}</p>
           <p className="text-sm">Stand {row.date}</p>
@@ -111,7 +114,7 @@ export function RsCards({ rows }: { rows: RsRatingItem[] }) {
                 ["Perzentil", row.percentile],
               ].map(([label, value]) => (
                 <div key={String(label)}>
-                  <dt className="text-[#526174]">{label}</dt>
+                  <dt className="text-[#526174]"><GlossaryLabel text={label} /></dt>
                   <dd>
                     {typeof value === "number"
                       ? `${value.toLocaleString("de-DE", { maximumFractionDigits: 2 })} %`
@@ -121,7 +124,7 @@ export function RsCards({ rows }: { rows: RsRatingItem[] }) {
               ))}
             </dl>
             <p className="mt-2 text-sm">
-              RS-Hoch:{" "}
+              <GlossaryText text={" RS-Hoch:"} />{" "}
               {row.new_high_52w
                 ? "Neu erreicht"
                 : row.near_high_52w

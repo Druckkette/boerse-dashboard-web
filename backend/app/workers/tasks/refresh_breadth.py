@@ -18,7 +18,7 @@ def refresh_breadth(self, job_id: str | None = None, payload: dict | None = None
     universe = str(payload.get("universe") or DEFAULT_MARKET_UNIVERSE_KEY)
     tickers = resolve_universe_tickers(
         explicit_tickers=payload.get("tickers"),
-        universe_key=payload.get("universe"),
+        universe_key=universe,
         fallback=DEFAULT_MARKET_UNIVERSE_TICKERS,
         limit=int(payload.get("limit_universe") or 10000),
     )
@@ -41,7 +41,7 @@ def refresh_breadth(self, job_id: str | None = None, payload: dict | None = None
             step="Breadth-Indikatoren berechnen",
             message="Advancers/Decliners, SMA-Breitenwerte und McClellan werden aus dem Cache berechnet.",
         )
-        result = refresh_market_breadth(tickers=tickers, universe=universe, lookback_days=lookback_days)
+        result = refresh_market_breadth(tickers=tickers, universe=universe, lookback_days=lookback_days, job_id=job.job_id)
         if result.get("skipped"):
             job_repository.mark_skipped(job.job_id, message=str(result.get("reason") or "Keine Daten."), result=result)
             return result

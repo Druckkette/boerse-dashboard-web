@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { readFile } from "node:fs/promises";
 
 const asOf = "2026-10-08";
 const ampel = (ticker: string) => ({
@@ -71,7 +70,7 @@ for (const width of [1440, 390, 320]) {
     await expect(page.locator("#sentiment")).toContainText("Stimmungs- und Positionierungsindikatoren");
     const powertrendBox = await page.locator("#trend").getByText("Powertrend", { exact: true }).first().boundingBox();
     const statusBox = await phase.first().boundingBox();
-    expect(powertrendBox!.y).toBeLessThan(statusBox!.y);
+    expect(powertrendBox!.y).toBeGreaterThan(statusBox!.y);
     await expect(page.locator("#trend").getByText("Bodenmarke", { exact: true })).toBeVisible();
     await expect(page.locator("#trend").getByText("Rally-Day-1-Tief", { exact: true })).toHaveCount(0);
     const contextBox = await page.locator("#context-scores").boundingBox();
@@ -95,16 +94,22 @@ for (const width of [1440, 390, 320]) {
     await expect(page.locator("#trend").getByText("Kurs über 50-SMA", { exact: true })).toHaveCount(0);
     await expect(page.locator("#warnings").getByText("Kurs unter 50-SMA", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
-    if (width === 1440) {
-      const chart = page.getByRole("region", { name: "Marktampel Indexchart" });
-      await chart.getByText("Chartwerkzeuge · Marken, Vorlagen & Export", { exact: true }).click();
-      const downloadPromise = page.waitForEvent("download");
-      await chart.getByRole("button", { name: "Chart als SVG speichern", exact: true }).click();
-      const download = await downloadPromise;
-      const content = await readFile((await download.path())!, "utf8");
-      expect(content).toContain("<svg");
-      expect(content).not.toContain("var(");
-      expect(content).not.toContain("light-dark(");
+    const chart = page.getByRole("region", { name: "Marktampel Indexchart" });
+    await expect(chart.getByText("Chartwerkzeuge · Marken, Vorlagen & Export", { exact: true })).toHaveCount(0);
+    const power = page.getByRole("region", { name: "Powertrend Status" });
+    const activation = power.locator("details").first();
+    await expect(activation).not.toHaveAttribute("open", "");
+    await activation.locator(":scope > summary").click();
+    await expect(power.getByText("Powertrend-Regeln & letzter Statusgrund", { exact: true })).toBeVisible();
+    await activation.locator(":scope > summary").click();
+    if (width < 680) {
+      await expect(chart.getByRole("button", { name: "30T", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await chart.getByRole("button", { name: "Chart im Vollbild öffnen" }).click();
+      const fullscreen = page.getByRole("dialog", { name: /Trendwende-Ampel · Vollbild/ });
+      await expect(fullscreen).toBeVisible();
+      await expect(fullscreen.getByRole("button", { name: "Scrollen erlauben" })).toHaveAttribute("aria-pressed", "true");
+      await fullscreen.getByRole("button", { name: "Vollbild schließen" }).click();
+      await expect(fullscreen).not.toBeVisible();
     }
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: `/tmp/boerse-market-context-${width}.png`, fullPage: true });

@@ -1,3 +1,5 @@
+
+import { GlossaryText } from "@/components/ui/explanation";
 import { assessmentDisplayText } from "./assessment-display-text";
 import { splitMetricDetail } from "./metric-detail-data";
 
@@ -11,6 +13,6 @@ export function MetricDetail({ text, compact = false }: { text: string; compact?
         <dd className={compact ? "font-semibold tabular-nums text-[#172033]" : "mt-1 text-base font-semibold tabular-nums text-[#172033]"}>{period.value}</dd>
       </div>)}
     </dl>}
-    {notes.length > 0 && <ul className="space-y-1">{notes.map((note, index) => <li key={index} className="break-words">{assessmentDisplayText(note)}</li>)}</ul>}
+    {notes.length > 0 && <ul className="space-y-1">{notes.map((note, index) => <li key={index} className="break-words"><GlossaryText text={assessmentDisplayText(note)} /></li>)}</ul>}
   </div>;
 }

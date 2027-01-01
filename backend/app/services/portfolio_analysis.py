@@ -62,21 +62,26 @@ def share_state(events, through):
         ticker, kind = event["ticker"], normalize_transaction_type(event["kind"])
         quantity = abs(float(event.get("shares") or 0))
         if kind == "split":
-            shares[ticker] = quantity
+            delta = (event.get("raw") or {}).get("shares", event.get("delta", event.get("shares")))
+            shares[ticker] += float(delta or 0)
         elif kind in SHARE_INCREASE_TYPES:
             shares[ticker] += quantity
         elif kind in SHARE_DECREASE_TYPES:
-            shares[ticker] -= quantity
+            if (event.get("raw") or {}).get("asset_class") == "DERIVATIVE":
+                shares[ticker] = max(0.0, shares[ticker] - quantity) if quantity else 0
+            else:
+                shares[ticker] -= quantity
     return dict(shares)
 
 
 def attribution(ledger, book, *, start, end, base, positions):
-    events = sorted([event for event in ledger["events"] if event["date"] <= end], key=lambda event: (event["date"], event.get("id", "")))
+    events = sorted([event for event in ledger["events"] if event["date"] <= end], key=lambda event: (event["date"], str((event.get("raw") or {}).get("event_ts") or ""), (event.get("raw") or {}).get("import_order", 0), str(event.get("id", ""))))
     opening, ending = share_state(events, start), share_state(events, end)
     actual = defaultdict(float)
     for position in positions:
         actual[position.ticker] += position.shares
-    mismatches = sorted(ticker for ticker in set(actual) | set(ending) if abs(actual[ticker] - ending.get(ticker, 0)) > 1e-6)
+    derivatives = {e["ticker"] for e in events if (e.get("raw") or {}).get("asset_class") == "DERIVATIVE"}
+    mismatches = sorted(ticker for ticker in set(actual) | set(ending) if ticker not in derivatives and abs(actual[ticker] - ending.get(ticker, 0)) > 1e-6)
     model = "executions" if events and not mismatches else "current_holdings"
     if model == "current_holdings":
         opening = ending = dict(actual)
@@ -121,7 +126,10 @@ def attribution(ledger, book, *, start, end, base, positions):
             costs=rounded_money(money_sum(costs)), trading_and_interaction=rounded_money(residual) if residual is not None else None,
             opening_value=first, ending_value=last, status="missing" if missing else "available"))
     valid = [row for row in rows if row["result"] is not None]
-    unvalued = [event for event in events if model == "executions" and not event.get("ticker") and normalize_transaction_type(event["kind"]) in SHARE_INCREASE_TYPES | SHARE_DECREASE_TYPES and abs(event.get("shares") or 0) > 1e-9]
+    # Historical round trips with no exposure at either boundary need no quotes.
+    unknown = [dict(e, ticker=(e.get("raw") or {}).get("isin") or str(e.get("id")))
+               for e in events if not e.get("ticker") and model == "executions"]
+    unvalued = {key for day in (start, end) for key, qty in share_state(unknown, day).items() if abs(qty) > 1e-6}
     complete = len(valid) == len(rows) and not unvalued
     cash_fx, other_cash, opening_cash_value, ending_cash_value, external_cash = 0.0, 0.0, None, None, 0.0
     if model == "executions":
@@ -187,7 +195,8 @@ def invalidate_analysis_cache():
 
 
 def get_analysis(*, sessions=21, sector_shock=-10.0, fx_shock=-5.0, shocked_sector="all"):
-    key = (sessions, sector_shock, fx_shock, shocked_sector)
+    from app.members.context import current
+    key = (current.get(), sessions, sector_shock, fx_shock, shocked_sector)
     # Coalesce simultaneous requests and avoid reloading the same stored history.
     # Portfolio writes clear this cache; successful read results live at most 30s.
     with _analysis_lock:
@@ -208,8 +217,15 @@ def _compute_analysis(*, sessions=21, sector_shock=-10.0, fx_shock=-5.0, shocked
     base = snapshot.currency
     end = completed_us_market_session().date
     ledger = repository.ledger()
+    derivative_units = {}
+    for event in ledger["events"]:
+        raw = event.get("raw") or {}
+        if raw.get("asset_class") == "DERIVATIVE" and raw.get("isin"):
+            event["ticker"] = raw["isin"]
+            derivative_units[event["ticker"]] = event["currency"]
     tickers = sorted({position.ticker for position in positions} | {event["ticker"] for event in ledger["events"] if event.get("ticker")} | {"SPY"})
     currencies = {ticker: yahoo_quote_currency(ticker) for ticker in tickers}
+    currencies.update(derivative_units)
     cash_balances = portfolio_repository.get_cash_balances()
     fx_currencies = {"GBP" if currency in {"GBp", "GBX"} else currency.upper() for currency in {base, *currencies.values(), *cash_balances.keys(), *[event["currency"] for event in ledger["events"]], *[flow["currency"] for flow in ledger["cash_flows"]]}}
     wanted = list(dict.fromkeys([*tickers, *[f"{currency}USD=X" for currency in fx_currencies if currency != "USD"]]))
@@ -230,7 +246,7 @@ def _compute_analysis(*, sessions=21, sector_shock=-10.0, fx_shock=-5.0, shocked
         member = context.get(position.ticker)
         sectors[member.sector if member else "Nicht zugeordnet"] += position.weight_pct
         groups[member.group_name if member else "Nicht zugeordnet"] += position.weight_pct
-    portfolio_tickers = [position.ticker for position in positions]
+    portfolio_tickers = list(dict.fromkeys(position.ticker for position in positions))
     try:
         events = earnings.upcoming_earnings_events(portfolio_tickers, start_date=date.today(), end_date=date.today() + timedelta(days=30))
     except earnings.EarningsRepositoryUnavailable:

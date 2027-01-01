@@ -62,8 +62,8 @@ def test_assessment_weights_reject_missing_keys_and_empty_group() -> None:
         AssessmentScoreWeights.model_validate(values)
 
 
-def test_market_ampel_logic_defaults_to_current_and_accepts_ibd() -> None:
-    assert settings_service.DEFAULT_SETTINGS.market_ampel_logic == "current"
+def test_market_ampel_logic_defaults_to_ibd_and_accepts_current() -> None:
+    assert settings_service.DEFAULT_SETTINGS.market_ampel_logic == "ibd"
 
     current = settings_service.DEFAULT_SETTINGS.model_copy(update={"market_ampel_logic": "current"})
     ibd = settings_service.DEFAULT_SETTINGS.model_copy(update={"market_ampel_logic": "ibd"})
@@ -78,3 +78,12 @@ def test_market_ampel_logic_rejects_unknown_value() -> None:
 
     with pytest.raises(ValidationError):
         AppSettings.model_validate(payload)
+
+
+def test_market_ampel_logic_defaults_to_ibd_and_respects_book_selection(monkeypatch) -> None:
+    assert settings_service.DEFAULT_SETTINGS.market_ampel_logic == "ibd"
+    stored = {}
+    monkeypatch.setattr(settings_service.settings_repository, "read_settings", lambda: stored)
+    assert settings_service.get_app_settings().market_ampel_logic == "ibd"
+    stored["market_ampel_logic"] = "current"
+    assert settings_service.get_app_settings().market_ampel_logic == "current"

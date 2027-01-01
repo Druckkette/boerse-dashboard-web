@@ -80,7 +80,7 @@ def get_trade_journal_trades(
     for row in rows:
         # The broker ledger is the execution authority. Unlinked legacy notes must
         # never add synthetic buys/sells to its quantities or realized results.
-        if not getattr(row, "source_transaction_id", None):
+        if not getattr(row, "source_transaction_id", None) or (row.portfolio_snapshot_json or {}).get("reversed"):
             continue
         # Position IDs survive prepended broker history and are therefore the stable public trade ID.
         key = row.position_id or row.trade_group_id or row.linked_entry_id or row.id
@@ -418,7 +418,8 @@ def _market_snapshot() -> dict:
 
     try:
         ampel = get_market_ampel(ticker="SPY", days=90)
-        latest = ampel.chart_points[-1] if ampel.chart_points else None
+        confirmed_date = ampel.confirmed_as_of or ampel.as_of
+        latest = next((point for point in reversed(ampel.chart_points) if point.date <= confirmed_date), None)
         ma_behavior = {}
         if latest is not None:
             close = _finite(latest.close)
@@ -443,6 +444,12 @@ def _market_snapshot() -> dict:
         snapshot["ampel"] = {
             "logic": ampel.logic,
             "ruleset_version": AMPEL_RULESET_VERSION,
+            "market_status": ampel.market_status,
+            "trend_quality": ampel.trend_quality.model_dump(mode="json") if ampel.trend_quality else None,
+            "active_dist_count": ampel.active_dist_count,
+            "rolling_dist_count_25": ampel.rolling_dist_count_25,
+            "distribution_cycle_start_date": ampel.distribution_cycle_start_date,
+            "rule_origin": ampel.rule_origin,
             "ftd_negated": ampel.cycle.ftd_negated,
             "ftd_intraday_undercut": ampel.cycle.ftd_intraday_undercut,
             "startschuss_date": ampel.cycle.startschuss_date,
@@ -555,6 +562,9 @@ def _realized_pnl(linked_buy: Any, *, price: float | None, shares: float | None,
                                    currency=currency, fees=fees, tax=tax)
     if native is None:
         return None, pnl_pct
+    meta = getattr(linked_buy, "portfolio_snapshot_json", {}) or {}
+    basis = buy_price * clean_shares + (abs(float(meta.get("fees") or 0)) + abs(float(meta.get("tax") or 0))) * clean_shares / linked_buy.shares
+    pnl_pct = round(native / basis * 100, 2) if basis else None
     from app.services.money import convert_amount
     if on is None and currency == "USD":
         # Compatibility for callers without an execution date; new writes always
@@ -579,7 +589,7 @@ def _manual_native_result(buy: Any, *, price: float | None, shares: float | None
     if quantity > bought + 1e-8:
         raise ValueError("Verkaufsmenge überschreitet die verknüpfte Kaufmenge.")
     portfolio = getattr(buy, "portfolio_snapshot_json", {}) or {}
-    buy_cost = abs(float(portfolio.get("fees") or 0)) * quantity / bought
+    buy_cost = (abs(float(portfolio.get("fees") or 0)) + abs(float(portfolio.get("tax") or 0))) * quantity / bought
     return rounded_money((price - buy_price) * quantity - buy_cost - abs(fees) - abs(tax))
 
 
@@ -763,9 +773,11 @@ def _trade_summary(trade_id: str, rows: list[Any], *, include_executions: bool =
     ordered = sorted(rows, key=lambda row: (row.trade_date, row.created_at))
     buys = [row for row in ordered if row.entry_type == "buy"]
     sells = [row for row in ordered if row.entry_type == "sell"]
-    bought = sum(float(row.shares or 0) for row in buys)
+    bought = sum(float((row.portfolio_snapshot_json or {}).get("adjusted_shares", row.shares) or 0) for row in buys)
     sold = sum(float(row.shares or 0) for row in sells)
     remaining = max(0.0, bought - sold)
+    if buys and all(getattr(row, "source_transaction_id", None) and "remaining_shares" in (row.portfolio_snapshot_json or {}) for row in buys):
+        remaining = sum(max(0.0, float(row.portfolio_snapshot_json["remaining_shares"])) for row in buys)
     statuses = [_context_status(row, getattr(row, "_latest_contexts", None))[0] for row in ordered]
     rank = {"failed": 0, "missing": 1, "pending": 2, "partial": 3, "reconstructed": 4, "archived": 5}
     context_status = min(statuses, key=lambda item: rank[item]) if statuses else "missing"
@@ -784,6 +796,7 @@ def _trade_summary(trade_id: str, rows: list[Any], *, include_executions: bool =
         results.append(result)
     realized_values = [float(value) for value in results if value is not None]
     incomplete = any(value is None for value in results) or len({getattr(row, "currency", "USD") for row in ordered}) > 1
+    incomplete |= any((row.portfolio_snapshot_json or {}).get("non_sale_exit") for row in buys)
     realized = None if not buys or not sells or incomplete else sum(realized_values)
     cost = 0.0
     for row in sells:

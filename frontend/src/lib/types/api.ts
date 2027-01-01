@@ -9,6 +9,15 @@ export type KpiCard = {
 };
 
 export type MarketTrendAmpel = {
+  market_status?: string | null;
+  trend_quality?: MarketTrendQuality | null;
+  active_dist_count?: number | null;
+  rolling_dist_count_25?: number | null;
+  distribution_cycle_start_date?: string | null;
+  rule_origin?: string;
+  last_changed_at?: string | null;
+  last_change_reason?: string | null;
+  last_cycle_event?: MarketAmpelCycleEvent | null;
   logic?: "current" | "ibd";
   ruleset_version?: string;
   ftd_negated?: boolean;
@@ -106,7 +115,7 @@ export type MarketAmpelHero = {
 };
 
 export type MarketAmpelLight = {
-  key: "rot" | "gelb_startschuss" | "gruen" | "aufwaertstrend" | "gelb_trend_unter_druck" | "gelb_rally_unter_druck";
+  key: "rot" | "rallyversuch" | "gelb_startschuss" | "gruen" | "aufwaertstrend" | "gelb_trend_unter_druck" | "gelb_rally_unter_druck";
   label: string;
   active: boolean;
   rule: string;
@@ -124,7 +133,24 @@ export type MarketAmpelPhaseInfo = {
   last_change_reason?: string | null;
 };
 
+export type MarketAmpelCycleEvent = {
+  date: string;
+  kind: "anchor_set" | "rally_ended" | "ftd_confirmed" | "ftd_negated" | "ftd_intraday_undercut";
+  anchor_date: string;
+  floor_mark?: number | null;
+  startschuss_date?: string | null;
+  startschuss_low?: number | null;
+  session_low?: number | null;
+  reason: string;
+};
+
 export type MarketAmpelCycle = {
+  active_dist_count?: number | null;
+  rolling_dist_count_25?: number | null;
+  distribution_cycle_start_date?: string | null;
+  phase_reason_code?: string | null;
+  rally_day?: number | null;
+  last_event?: MarketAmpelCycleEvent | null;
   anchor_date?: string | null;
   anchor_current?: boolean;
   floor_mark?: number | null;
@@ -173,6 +199,10 @@ export type MarketAmpelWarningCheck = {
 };
 
 export type MarketAmpelChartPoint = {
+  ruleset_version?: string;
+  active_dist_count?: number | null;
+  rolling_dist_count_25?: number | null;
+  trend_quality_confirmed?: boolean | null;
   date: string;
   open?: number | null;
   high?: number | null;
@@ -220,7 +250,38 @@ export type MarketAmpelPowerTrend = {
   reason: string;
 };
 
+export type MarketAmpelRecovery = {
+  rally_day: number;
+  above_sma50: boolean;
+  rising_structure: boolean;
+  high_date?: string | null;
+  high?: number | null;
+  missing_ftd_conditions: string[];
+};
+
+export type MarketTrendQuality = {
+  confirmed: boolean;
+  as_of: string;
+  confirmed_since?: string | null;
+  established_since?: string | null;
+  label: string;
+  passed_count: number;
+  total_count: number;
+  checks: Array<{ code: string; label: string; passed: boolean; detail: string }>;
+  rule_origin: "dashboard";
+  explanation: string;
+};
+
 export type MarketAmpel = {
+  ruleset_version?: string;
+  market_status?: string | null;
+  trend_quality?: MarketTrendQuality | null;
+  active_dist_count?: number | null;
+  rolling_dist_count_25?: number | null;
+  distribution_cycle_start_date?: string | null;
+  rule_origin?: string;
+  rule_notes?: string[];
+  recovery?: MarketAmpelRecovery | null;
   component_errors?: string[];
   logic: "current" | "ibd";
   confirmed_as_of?: string;
@@ -241,6 +302,7 @@ export type MarketAmpel = {
   phase_info: MarketAmpelPhaseInfo;
   lights: MarketAmpelLight[];
   cycle: MarketAmpelCycle;
+  cycle_events?: MarketAmpelCycleEvent[];
   change_cards: MarketAmpelChangeCard[];
   distance_tiles: MarketAmpelDistanceTile[];
   warning_checks: MarketAmpelWarningCheck[];
@@ -308,12 +370,16 @@ export type MarketBreadthSignal = {
 
 export type MarketBreadthOverview = {
   as_of: string;
+  intraday?: boolean;
+  observed_at?: string | null;
   universe: string;
   source: "database" | "missing";
   data_status: "fresh" | "stale" | "missing";
   message: string;
   coverage_ratio: number;
+  coverage_target_ratio?: number | null;
   loaded_universe: number;
+  covered_universe?: number | null;
   requested_universe?: number | null;
   signals: MarketBreadthSignal[];
   points: MarketBreadthOverviewPoint[];
@@ -575,6 +641,8 @@ export type PortfolioPosition = {
   previous_close?: number | null;
   previous_close_date?: string | null;
   price_as_of?: string | null;
+  quote_as_of?: string | null;
+  quote_status?: "current" | "stale" | "missing";
   pnl_abs: number;
   currency: string;
   buy_date?: string | null;
@@ -614,7 +682,22 @@ export type PortfolioAfterHours = {
   positions: PortfolioAfterHoursPosition[];
 };
 
+export type PortfolioDay = {
+  date: string;
+  previous_dates: string[];
+  fetched_at: string | null;
+  provisional: boolean;
+  amount: number | null;
+  percent: number | null;
+  previous_value: number | null;
+  flows: number | null;
+  contributions: Record<string, number>;
+  missing: string[];
+  carried: string[];
+};
+
 export type PortfolioSnapshot = {
+  day?: PortfolioDay | null;
   currency?: string;
   cash_by_currency?: Record<string, number>;
   as_of: string;
@@ -627,7 +710,7 @@ export type PortfolioSnapshot = {
   beta_balancer?: number | null;
   max_depot_loss_abs?: number | null;
   max_depot_loss_available?: boolean;
-  max_depot_loss_pct: number;
+  max_depot_loss_pct: number | null;
   stop_coverage_count: number;
   stop_coverage_total: number;
   stop_coverage_pct: number;
@@ -722,6 +805,7 @@ export type BuyStrengthAssessment = {
 };
 
 export type PortfolioPositionSizeRequest = {
+  available_cash?: number | null;
   depot_value: number;
   risk_per_position_pct: number;
   target_risk_contribution: number;
@@ -747,7 +831,7 @@ export type PortfolioPositionSizeResult = {
   max_shares_by_balancer?: number | null;
   recommended_max_shares: number;
   recommended_position_value: number;
-  limiting_factor: "loss_budget" | "beta_balancer" | "insufficient_data";
+  limiting_factor: "purchasing_power" | "loss_budget" | "beta_balancer" | "insufficient_data";
   warnings: string[];
 };
 
@@ -1352,7 +1436,7 @@ export type StockEarningsWarning = {
 
 export type StockAssessment = {
   calculation?: { version: string; rules: string; configuration_hash: string; weights: Record<string, number> };
-  data_quality?: Record<string, { status: string; label: string; as_of?: string | null; fetched_at?: string | null; expected?: string }>;
+  data_quality?: Record<string, { status: string; label: string; as_of?: string | null; fetched_at?: string | null; expected?: string; source?: string | null; preliminary_as_of?: string }>;
   ticker: string;
   as_of: string;
   source: "database" | "missing";
@@ -1551,12 +1635,19 @@ export type Institutional13FTrend = {
   as_of: string;
   item?: Institutional13FTrendItem | null;
   source_status?: {
+    last_attempt_at?: string | null;
+    refresh_status?: string;
+    refresh_overdue?: boolean;
+    daily_index_checked?: string | null;
+    daily_index_error?: string | null;
     checked_at?: string;
     latest_filing_date?: string;
     latest_report_period?: string;
     loaded_count?: number;
     preliminary_filings_count?: number;
     excluded_filings_count?: number;
+    refresh_interval_hours?: number;
+    next_check_at?: string;
   };
   preliminary?: {
     report_period: string;
@@ -1564,6 +1655,21 @@ export type Institutional13FTrend = {
     total_shares: number;
     total_value_usd: number;
     latest_filing_date?: string | null;
+    matched_comparison?: {
+      previous_period: string;
+      reporting_managers_count: number;
+      matched_holders_count: number;
+      current_holder_count: number;
+      previous_holder_count: number;
+      current_shares: number;
+      previous_shares: number;
+      shares_delta_pct?: number | null;
+      increased_count: number;
+      decreased_count: number;
+      new_positions_count: number;
+      exited_positions_count: number;
+      trend: "positive" | "negative" | "neutral";
+    } | null;
   } | null;
 };
 
@@ -2197,6 +2303,7 @@ export type HomeDashboard = {
   data_quality?: { decision_status?: string; summary?: string } | null;
   errors: string[];
   market: {
+    index_isolated?: true;
     logic?: "current" | "ibd";
     summary?: string;
     status?: "available" | "partial" | "missing";
@@ -2231,7 +2338,16 @@ export type HomeDashboard = {
       } | null;
       phase?: string | null;
       phase_label?: string;
+      ruleset_version?: string | null;
+      market_status?: string | null;
+      trend_quality?: MarketTrendQuality | null;
+      active_dist_count?: number | null;
+      rolling_dist_count_25?: number | null;
+      distribution_cycle_start_date?: string | null;
       phase_as_of?: string | null;
+      last_changed_at?: string | null;
+      last_change_reason?: string | null;
+      last_cycle_event?: MarketAmpelCycleEvent | null;
       phase_status?: "available" | "stale" | "partial" | "missing";
       phase_reason?: string | null;
       previous_phase?: string | null;

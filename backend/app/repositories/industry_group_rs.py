@@ -152,7 +152,8 @@ def list_price_history_for_tickers(
                 select(ranked.c.ticker, ranked.c.date, ranked.c.close, ranked.c.volume)
                 .where(ranked.c.rn <= max(2, int(max_points)))
                 .order_by(ranked.c.ticker.asc(), ranked.c.date.asc())
-            ).all()
+                .execution_options(yield_per=2048)
+            )
             result: dict[str, list[PricePoint]] = {ticker: [] for ticker in clean}
             for ticker, point_date, close, volume in rows:
                 if close is None:

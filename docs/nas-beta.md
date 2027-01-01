@@ -1,3 +1,5 @@
+> **Mac mini** · Für das gemeinsame Dashboard gilt die [Anleitung zu persönlichen Zugängen](mitglieder-beta.md). Die folgende Beschreibung betrifft die frühere Gastversion.
+
 # Beta auf der Synology DS220+
 
 Die Beta verwendet dieselbe Anwendung, dieselben Bewertungsmodelle und denselben Datenbestand

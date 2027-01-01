@@ -4,6 +4,8 @@ import hashlib
 import json
 import csv
 import logging
+import zlib
+from app.members import context as members
 from io import StringIO
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, date, datetime
@@ -40,14 +42,49 @@ def input_fingerprint(inputs: dict, *, engine_version: str, today: date) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+class SnapshotBatch:
+    """Hold only compressed JSON across batches until the atomic publication."""
+    def __init__(self):
+        self.rows = []
+        self.tickers = []
+        self.criteria = set()
+        self.stale = 0
+        self.latest = None
+        self.summary = {}
+
+    def append(self, row):
+        data = row.item_json
+        self.criteria.update(check["label"] for check in data["checks"])
+        self.stale += int(data["prices_stale"])
+        self.latest = max(self.latest or row.as_of, row.as_of)
+        self.tickers.append(row.ticker)
+        self.rows.append((row.ticker, row.name, row.as_of, row.overall_score, row.technical_score,
+                          zlib.compress(json.dumps(data, default=_json_default).encode(), 1)))
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        *fields, packed = self.rows[index]
+        data = json.loads(zlib.decompress(packed))
+        data["_screening"] = self.summary
+        return StockAssessmentSnapshotWrite(*fields, data)
+
+
 def screen_universe(*, source_job_id: str = "", only_tickers: list[str] | None = None) -> dict:
+    market_revision = None
+    if members.enabled:
+        from app.members.tasks import ranking_revision, sync_instruments
+        with members.connect() as db:
+            market_revision = ranking_revision(db)
+            sync_instruments(db)
     tickers = list(dict.fromkeys(only_tickers if only_tickers is not None else universes.list_universe_tickers(limit=None)))
     if only_tickers is None:
         tickers = list(dict.fromkeys([*tickers, *get_workspace_state().watchlist, *(row.ticker for row in portfolio.list_open_positions())]))
     if not tickers:
         raise ValueError("Das Aktienuniversum ist leer. Bitte zuerst das Aktienuniversum laden.")
-    cached_rows = stock_assessments.list_all_snapshots(tickers) if only_tickers is not None else stock_assessments.list_all_snapshots()
-    cached = {row.ticker: row for row in cached_rows}
     try:
         revisions = stock_assessments.input_revisions(tickers) if only_tickers is not None else stock_assessments.input_revisions()
     except stock_assessments.StockAssessmentRepositoryUnavailable:
@@ -59,8 +96,10 @@ def screen_universe(*, source_job_id: str = "", only_tickers: list[str] | None =
         Path(assessment.__file__).read_bytes()
         + Path(__file__).read_bytes()
         + Path(__file__).with_name("stocks.py").read_bytes()
+        + Path(__file__).with_name("assessment_quality.py").read_bytes()
+        + f"{expected_date}:{expected_us_market_session().phase}".encode()
     ).hexdigest()
-    writes = []
+    writes = SnapshotBatch()
     missing = []
     errors = []
     reused = 0
@@ -80,6 +119,9 @@ def screen_universe(*, source_job_id: str = "", only_tickers: list[str] | None =
             )
         # Read each dependency once per bounded batch. Database failures abort publication.
         batch = tickers[offset:offset + BATCH_SIZE]
+        # Fetch only this batch. The last published universe can contain hundreds
+        # of MB of nested diagnostics and must not coexist with all new rows.
+        cached = {row.ticker: row for row in stock_assessments.list_all_snapshots(batch)}
         revision_keys = {
             ticker: input_fingerprint(
                 {"revision": revisions[ticker], "score_weights": score_weights},
@@ -103,6 +145,9 @@ def screen_universe(*, source_job_id: str = "", only_tickers: list[str] | None =
         changed = [ticker for ticker in batch if ticker not in unchanged]
         inputs_batch = _load_assessment_inputs(changed, strict=True) if changed else []
         for ticker, rs_row, inputs in inputs_batch:
+            # One immutable configuration for the whole run, even during a settings edit.
+            if "score_weights" in inputs:
+                inputs["score_weights"] = score_weights
             fingerprint = input_fingerprint(inputs, engine_version=engine_version, today=today)
             previous = cached.get(ticker)
             if previous and previous.item_json.get("_input_fingerprint") == fingerprint:
@@ -154,25 +199,29 @@ def screen_universe(*, source_job_id: str = "", only_tickers: list[str] | None =
         "records_written": len(writes), "reused_count": reused, "calculated_count": calculated,
         "missing_count": len(missing), "missing_tickers": missing, "error_count": len(errors),
         "errors": errors[:50], "partial": bool(missing or errors),
-        "stale_count": sum(item.item_json["prices_stale"] for item in writes),
+        "stale_count": writes.stale,
         "generated_at": datetime.now(UTC).isoformat(), "duration_seconds": round(monotonic() - started, 2),
-        "source_job_id": source_job_id, "as_of": max(item.as_of for item in writes).isoformat() if writes else None,
+        "source_job_id": source_job_id, "as_of": writes.latest.isoformat() if writes else None,
     }
     if not writes:
         return summary
     # Compact run statistics accompany every row so publication is one atomic transaction.
     run_summary = {key: value for key, value in summary.items() if key not in {"errors", "missing_tickers"}}
-    run_summary["criteria"] = sorted({check["label"] for item in writes for check in item.item_json["checks"]})
-    for item in writes:
-        item.item_json["_screening"] = run_summary
+    run_summary["criteria"] = sorted(writes.criteria)
+    if market_revision:
+        run_summary["market_revision"] = market_revision
+    writes.summary = run_summary
     if source_job_id:
         raise_if_cancelled(source_job_id)
     stock_assessments.replace_snapshots(writes, source_job_id=source_job_id, **({"replace_all": False} if only_tickers is not None else {}))
     if only_tickers is None:
+        # Re-read the committed revision for daily rankings. Drop the working
+        # set before that read, including the last batch of long histories.
+        del writes, cached, inputs_batch
         # A compact read of prepared scores and recent bars; no second assessment pass.
         from app.services.daily_opportunities import refresh_top_daily
         try:
-            summary["top_daily"] = refresh_top_daily(writes)
+            summary["top_daily"] = refresh_top_daily(job_id=source_job_id)
         except Exception as exc:
             # The market and assessment publication must remain usable even if
             # this optional shortlist cannot be generated yet.
@@ -185,6 +234,7 @@ def screen_universe(*, source_job_id: str = "", only_tickers: list[str] | None =
 def get_screening(filters: StockScreeningFilters, *, export: bool = False) -> dict:
     result = stock_assessments.query_screening(filters, expected_date=expected_us_market_session().date, export=export)
     identity = calculation_identity(_assessment_score_weights())
+    result["summary"].pop("market_revision", None)
     result["summary"]["calculation"] = identity
     result["criterion_options"] = [{"id": criterion_id(label), "label": label} for label in result["criteria"]]
     for row in result["rows"]:

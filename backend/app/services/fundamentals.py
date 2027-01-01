@@ -45,8 +45,10 @@ def refresh_fundamentals_for_ticker(ticker: str, *, include_holders: bool = True
         enrichment = fetch_fundamental_enrichment(
             clean,
             fmp_api_key=get_runtime_config_value("FMP_API_KEY") or settings.fmp_api_key,
+            alpha_api_key=get_runtime_config_value("ALPHA_VANTAGE_API_KEY"),
             sec_user_agent=get_runtime_config_value("SEC_USER_AGENT") or settings.sec_user_agent,
             previous_metadata={**(previous.metadata_json if previous else {}), "instrument_type": kind},
+            refresh_sec=True,
         )
         found_kind = enrichment.metadata.get("instrument_type") or kind
         diagnostics = enrichment.metadata.get("statement_diagnostics") or {}
@@ -112,9 +114,10 @@ def refresh_fundamentals_for_ticker(ticker: str, *, include_holders: bool = True
 
 
 def merge_snapshot_write(previous, write: FundamentalSnapshotWrite) -> FundamentalSnapshotWrite:
-    if previous is None:
-        return write
+    from app.domain.stocks.statement_quality import align
     values = asdict(write)
+    if previous is None:
+        return FundamentalSnapshotWrite(**align(values))
     for field in fields(FundamentalSnapshotWrite):
         key = field.name
         if key == "metadata_json":
@@ -141,8 +144,9 @@ def merge_snapshot_write(previous, write: FundamentalSnapshotWrite) -> Fundament
             for key in metrics:
                 values[key] = getattr(previous, key)
     fresh_metadata = values["metadata_json"] or {}
-    if (fresh_metadata.get("enrichment") or {}).get("reason_code") in {
-        "provider_error", "provider_rate_limited", "older_report_data",
+    enrichment = fresh_metadata.get("enrichment") or {}
+    if (older_quarter or not enrichment.get("verified_statement_quarter")) and enrichment.get("reason_code") in {
+        "provider_error", "provider_rate_limited", "older_report_data", "sec_access_denied", "fmp_plan_restricted", "archive_stale",
     }:
         # The same rule applies to manual refreshes and the report worker.
         values["as_of"] = previous.as_of
@@ -172,7 +176,7 @@ def merge_snapshot_write(previous, write: FundamentalSnapshotWrite) -> Fundament
                         rows[label][name] = value
         metadata[key] = [rows[label] for label in sorted(rows, reverse=True)]
     values["metadata_json"] = metadata
-    return FundamentalSnapshotWrite(**values)
+    return FundamentalSnapshotWrite(**align(values))
 
 
 def _discard_unmatched_sec_placeholders(old: list, new: list, key: str, fresh: dict) -> tuple[list, list[str]]:

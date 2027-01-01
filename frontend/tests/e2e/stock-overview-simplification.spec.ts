@@ -15,9 +15,9 @@ for (const width of [390, 1440]) test(`stock analysis keeps useful signals witho
   page.on("request", request => {
     if (/\/api\/v1\/stocks\/[^/]+\/(score-history|provenance)(\?|$)/.test(request.url())) diagnosticRequests.push(request.url());
   });
-  for (const mode of ["product", "classic"]) {
+  for (const mode of ["product", "journal", "classic"]) {
     await page.goto("/stocks/TSLA");
-    await expect(page.locator("html")).toHaveAttribute("data-ui", mode);
+    await expect(page.locator("html")).toHaveAttribute("data-design", mode);
     await expect(page.getByRole("heading", { name: "Seit dem vorherigen Handelstag" })).toBeVisible();
     await expect(page.getByText("Scoreverlauf und Ursachen", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Datenherkunft und Berechnungsgrundlage", { exact: true })).toHaveCount(0);
@@ -26,6 +26,12 @@ for (const width of [390, 1440]) test(`stock analysis keeps useful signals witho
     await expect(page.locator("[data-chart-surface]")).toBeVisible();
     await expect(page.getByText("Chartwerte als Tabelle", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("table")).toHaveCount(0);
+    if (mode === "journal") {
+      const current = page.url();
+      await page.goto("/settings");
+      await page.getByRole("button", { name: /Ursprüngliche Ansicht/ }).click();
+      await page.goto(current);
+    }
     if (mode === "product") { await showDisplaySettings(page); await page.getByRole("button", { name: "Zur klassischen Ansicht wechseln", exact: true }).click(); }
   }
   expect(diagnosticRequests).toEqual([]);

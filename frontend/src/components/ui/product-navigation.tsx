@@ -4,22 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import {
   BriefcaseBusiness,
   Gauge,
-  Home,
+  Home, LayoutDashboard, ChevronDown, ShieldCheck,
   MoreHorizontal,
   Search,
   X,
-  LineChart,
+  LineChart, Layers, Tag, CandlestickChart, BookOpen, Bell, CalendarDays, Wallet, Notebook, ArrowLeftRight, Settings, FlaskConical, Activity, Zap, Bookmark, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
+const extra = [["/sell-check", "Aktie frei prüfen"]];
 const analysis = [
-  ["/market", "Marktübersicht"],
+  ["/market", "Markt"],
   ["/sectors", "Sektoren"],
   ["/industry-groups", "Branchen"],
   ["/stocks", "Aktien"],
   ["/chart-analysis", "Chartanalyse"],
+  ["/glossary", "Glossar"],
 ];
 const portfolio = [
   ["/portfolio", "Depot"],
@@ -36,58 +38,48 @@ const portfolio = [
 const administration = [
   ["/research", "Forschung"],
   ["/settings", "Einstellungen"],
-  ["/jobs", "Daten & System"],
+  ["/jobs", "Meine Aufträge"],
 ];
+const icons: Record<string,LucideIcon> = {
+  "/":LayoutDashboard, "/sell-check":ShieldCheck, "/market":Activity, "/sectors":Layers, "/industry-groups":Tag, "/stocks":CandlestickChart, "/chart-analysis":LineChart, "/glossary":BookOpen,
+  "/portfolio":Wallet, "/workspace":Bookmark, "/alerts":Bell, "/calendar":CalendarDays, "/portfolio/performance":LineChart, "/portfolio/accounts":BriefcaseBusiness,
+  "/portfolio/buy-strength":Zap, "/sell-monitor":Bell, "/trade-journal":Notebook, "/portfolio/imports":ArrowLeftRight, "/research":FlaskConical, "/settings":Settings, "/jobs":Gauge
+};
+function NavIcon({href}:{href:string}) {
+  const Icon=icons[href] ?? Gauge;
+  return <Icon size={17} aria-hidden="true" className="mr-3 shrink-0"/>;
+}
 const active = (path: string, href: string) =>
   path === href ||
   (href !== "/" && href !== "/portfolio" && path.startsWith(`${href}/`));
 export function ProductSidebar() {
   const beta = useBetaMode();
   const path = usePathname();
-  const groups = [
-    ["Überblick", [["/", "Übersicht"]]],
-    ["Markt & Analyse", analysis],
-    ...(beta
-      ? [["Prüfen", [["/sell-check", "Aktie frei prüfen"]]]]
-      : [
-          ["Mein Depot", portfolio],
-          ["Verwaltung", administration],
-        ]),
-  ] as [string, string[][]][];
-  return (
-    <aside className="hidden h-dvh overflow-y-auto border-r border-[#e3e8ef] bg-white lg:sticky lg:top-0 lg:block">
-      <Link
-        href="/"
-        className="flex min-h-20 items-center gap-3 px-5 font-semibold"
-      >
-        <LineChart className="size-9 rounded-xl bg-[#0f766e] p-2 text-white" />
-        <span>
-          Börse ohne
-          <br />
-          Bauchgefühl
-        </span>
-      </Link>
-      <nav aria-label="Hauptnavigation" className="space-y-5 px-3 pb-6">
-        {groups.map(([label, items]) => (
-          <div key={label}>
-            <p className="mb-2 px-3 text-xs font-semibold text-[#687386]">
-              {label}
-            </p>
-            {items.map(([href, label]) => (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active(path, href) ? "page" : undefined}
-                className={`flex min-h-11 items-center rounded-xl px-3 text-sm font-medium ${active(path, href) ? "bg-[#e8f4f2] text-[#0f766e]" : "text-[#526174] hover:bg-[#f5f7f9]"}`}
-              >
-                {label}
-              </Link>
-            ))}
-          </div>
-        ))}
-      </nav>
-    </aside>
-  );
+  const groups: [string, string[][]][] = beta
+    ? [["Markt & Analyse", analysis], ["Prüfen", [["/sell-check", "Aktie frei prüfen"]]]]
+    : [["Markt & Analyse", analysis], ["Mein Depot", portfolio.slice(0, 5)],
+       ["Weitere Werkzeuge", [...portfolio.slice(5), ...extra]], ["Verwaltung", administration]];
+  function item([href, label]: string[]) {
+    return <Link key={href} href={href} aria-current={active(path, href) ? "page" : undefined}>
+      <NavIcon href={href}/>{label}
+    </Link>;
+  }
+  return <aside className="hidden lg:block">
+    <Link href="/" className="product-brand">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <path fill="currentColor" d="M2 21 10 13V32H2ZM14 13 22 5V24L14 32ZM26 6 34 1V16L26 24Z"/>
+      </svg>
+      <span>Börse ohne<br/>Bauchgefühl</span>
+    </Link>
+    <nav aria-label="Hauptnavigation">
+      {item(["/", "Übersicht"])}
+      {groups.map(([label, items]) => <details key={label}
+        open={label !== "Weitere Werkzeuge" || items.some(([href]) => active(path, href))}>
+        <summary>{label}<ChevronDown size={14} aria-hidden="true"/></summary>
+        {items.map(item)}
+      </details>)}
+    </nav>
+  </aside>;
 }
 export function ProductBottomNav() {
   const beta = useBetaMode();
@@ -122,7 +114,7 @@ export function ProductBottomNav() {
         ...analysis.filter(
           ([href]) => href !== "/market" && href !== "/stocks",
         ),
-        ...administration,
+        ...extra, ...administration,
       ];
   const currentItem = items.find(([href]) => path === href || (href !== "/" && path.startsWith(`${href}/`)))?.[0];
   const moreIsCurrent = !currentItem && more.some(([href]) => active(path, href));
@@ -178,10 +170,10 @@ export function ProductBottomNav() {
               key={href}
               href={href}
               aria-current={active(path, href) ? "page" : undefined}
-              className="product-more-link rounded-lg px-3 py-3 text-sm hover:bg-[#e8f4f2]"
+              className="product-more-link flex items-center rounded-lg px-3 py-3 text-sm hover:bg-[#e8f4f2]"
               onClick={() => setOpen(false)}
             >
-              {label}
+              <NavIcon href={href}/>{label}
             </Link>
           ))}
         </nav>

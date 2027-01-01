@@ -122,6 +122,7 @@ def test_search_paginates_root_form_including_amendments(monkeypatch):
             "form": "13F-HR" if n == 1 else "13F-HR/A",
         }
         return SimpleNamespace(
+            status_code=200, close=lambda: None,
             raise_for_status=lambda: None,
             json=lambda: {
                 "hits": {"total": {"value": 2, "relation": "eq"}, "hits": [{"_source": row}]}
@@ -134,6 +135,29 @@ def test_search_paginates_root_form_including_amendments(monkeypatch):
     assert "forms=13F-HR&" in urls[0]
     assert "from=1" in urls[1]
     assert rows[-1]["form"] == "13F-HR/A"
+
+
+def test_discovery_retries_failed_page_in_nonoverlapping_windows(monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+
+    calls = []
+    def get(url, **_):
+        query = parse_qs(urlparse(url).query)
+        start, end, offset = (query[key][0] for key in ("startdt", "enddt", "from"))
+        calls.append((start, end, offset))
+        failing = start != end and offset == "1"
+        row = {"adsh": f"0000000001-26-0000{start[-2:]}", "period_ending": "2026-06-30",
+               "file_date": start, "ciks": ["1"], "form": "13F-HR"}
+        return SimpleNamespace(status_code=500 if failing else 200, close=lambda: None,
+                               raise_for_status=lambda: None, json=lambda: {"hits": {
+                                   "total": {"value": 2 if start != end else 1, "relation": "eq"},
+                                   "hits": [{"_source": row}],
+                               }})
+    monkeypatch.setattr(live, "sec_get", get)
+    filings = live.discover_filings(date(2026, 9, 1), date(2026, 9, 2), user_agent="test")
+    assert [filing["filing_date"] for filing in filings] == ["2026-09-01", "2026-09-02"]
+    assert calls == [("2026-09-01", "2026-09-02", "0"), ("2026-09-01", "2026-09-02", "1"),
+                     ("2026-09-01", "2026-09-01", "0"), ("2026-09-02", "2026-09-02", "0")]
 
 
 def test_live_zip_stream_keeps_validated_records_and_reuses_same_artifact(tmp_path, monkeypatch):
@@ -258,6 +282,9 @@ def test_early_quarter_never_replaces_full_comparison_and_amendments_update_base
             "2026 March April May 13F", "https://www.sec.gov/01mar2026-31may2026_form13f.zip"
         ),
     ]
+    first.rename(tmp_path / links[0].filename)
+    second.rename(tmp_path / links[1].filename)
+    (tmp_path / "sec-symbols.json").write_text('[{"ticker":"AAPL","name":"Apple Inc","exchange":"Nasdaq"}]')
     monkeypatch.setattr(bulk, "list_sec_13f_datasets", lambda **kw: links)
     monkeypatch.setattr(
         bulk, "download_dataset", lambda link, *a, **kw: first if link == links[0] else second
@@ -342,3 +369,38 @@ def test_historical_thousand_dollar_units_and_modern_dollar_units_are_preserved(
         "2022-12-31": 10000,
         "2023-03-31": 10,
     }
+
+
+def test_unchanged_rejected_source_is_reused_without_repeated_downloads(tmp_path, monkeypatch):
+    calls = []
+    def get(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(content=submission(count=2), raise_for_status=lambda: None)
+    monkeypatch.setattr(live, "sec_get", get)
+    assert live.load_filing(filing(), tmp_path, user_agent="test")["validation_error"]
+    assert live.load_filing(filing(), tmp_path, user_agent="test")["validation_error"]
+    assert len(calls) == 1
+
+
+def test_new_bulk_archive_promotes_quarter_and_removes_preliminary_view(tmp_path, monkeypatch):
+    current, previous, extra = [tmp_path / name for name in ("current.zip", "previous.zip", "live.zip")]
+    def row(accession, period):
+        return {"ACCESSION_NUMBER": accession, "CIK": "1", "PERIODOFREPORT": period,
+                "FILING_DATE": "2026-11-16", "SUBMISSIONTYPE": "13F-HR"}
+    def holding(accession, shares):
+        return {"ACCESSION_NUMBER": accession, "NAMEOFISSUER": "Apple Inc", "TITLEOFCLASS": "COM",
+                "CUSIP": "037833100", "VALUE": str(shares * 100), "SSHPRNAMT": str(shares),
+                "SSHPRNAMTTYPE": "SH", "PUTCALL": ""}
+    write_zip(current, [row("new", "2026-09-30")], [holding("new", 200)])
+    write_zip(previous, [row("old", "2026-06-30")], [holding("old", 100)])
+    write_zip(extra, [], [])
+    links = [bulk.DatasetLink("2026 September October November 13F", "https://www.sec.gov/01sep2026-30nov2026_form13f.zip"),
+             bulk.DatasetLink("2026 June July August 13F", "https://www.sec.gov/01jun2026-31aug2026_form13f.zip")]
+    current.rename(tmp_path / links[0].filename)
+    previous.rename(tmp_path / links[1].filename)
+    (tmp_path / "sec-symbols.json").write_text('[{"ticker":"AAPL","name":"Apple Inc","exchange":"Nasdaq"}]')
+    monkeypatch.setattr(live, "build_live_dataset", lambda **kw: (extra, {"latest_filing_date": "2026-11-16"}))
+    result = bulk.build_institutional_13f_payload(universe=["AAPL"], cache_dir=tmp_path, sec_user_agent="test")
+    assert result.payload["tickers"]["AAPL"]["period"] == "2026-09-30"
+    assert result.payload["tickers"]["AAPL"]["total_shares_delta_pct"] == 100
+    assert result.payload["preliminary_reports"] == {}

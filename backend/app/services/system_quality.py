@@ -2,6 +2,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import BreadthDaily, Instrument, MarketSnapshot, Position, PriceBar
@@ -27,7 +28,7 @@ def get_system_quality() -> dict:
             rows = db.execute(select(Instrument.ticker, PriceBar.date, PriceBar.fetched_at)
                 .join(PriceBar, PriceBar.instrument_id == Instrument.id)
                 .where(Instrument.ticker.in_(wanted), PriceBar.close.is_not(None))
-                .distinct(Instrument.ticker)
+                .ext(distinct_on(Instrument.ticker))
                 .order_by(Instrument.ticker, PriceBar.date.desc(), PriceBar.fetched_at.desc().nulls_last())).all()
             prices = {ticker: (day, fetched) for ticker, day, fetched in rows}
             snapshot_date = db.scalar(select(func.max(MarketSnapshot.date)))

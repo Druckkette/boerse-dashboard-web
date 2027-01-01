@@ -22,7 +22,7 @@ _zip_lock = Lock()
 
 
 @lru_cache(maxsize=2)
-def _opened_archive(path: str, modified_ns: int) -> zipfile.ZipFile:
+def _opened_archive(path: str, inode: int, modified_ns: int) -> zipfile.ZipFile:
     return zipfile.ZipFile(path)
 
 
@@ -123,7 +123,8 @@ def load_submission(cik: str) -> dict | None:
     member = f"CIK{clean}.json"
     try:
         with _zip_lock:
-            data = _opened_archive(str(archive), archive.stat().st_mtime_ns)
+            stat = archive.stat()
+            data = _opened_archive(str(archive), stat.st_ino, stat.st_mtime_ns)
             if member in data.NameToInfo:
                 archive_member = member
             elif f"submissions/{member}" in data.NameToInfo:

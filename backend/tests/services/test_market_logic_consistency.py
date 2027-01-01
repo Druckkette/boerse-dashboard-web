@@ -40,13 +40,37 @@ def market_inputs(monkeypatch):
     return state, snapshot, bars
 
 
+def test_ibd_is_default_for_market_home_and_calculation(market_inputs, monkeypatch):
+    _, _, bars = market_inputs
+    monkeypatch.setattr(market, "get_app_settings", lambda: DEFAULT_SETTINGS)
+    assert compute_trend_ampel(bars) == compute_trend_ampel(bars, logic="ibd")
+    assert home._market_summary()["logic"] == "ibd"
+    assert market.get_market_overview().trend_ampel.logic == "ibd"
+    assert market.get_market_ampel(ticker="^GSPC").logic == "ibd"
+    assert market._missing_market_ampel("^GSPC").logic == "ibd"
+
+
+def test_settings_outage_defaults_to_ibd(monkeypatch):
+    def unavailable():
+        raise RuntimeError("unavailable")
+
+    monkeypatch.setattr(market, "get_app_settings", unavailable)
+    assert market._selected_market_ampel_logic() == "ibd"
+
+
+def test_unmarked_legacy_snapshot_is_not_relabeled_as_ibd(market_inputs):
+    raw = market.get_market_overview().trend_ampel.model_dump(exclude={"logic"})
+    assert market._trend_ampel_from_metrics({"trend_ampel": raw}).logic == "current"
+
+
 def test_setting_switch_updates_home_without_worker_snapshot(market_inputs):
     state, snapshot, _bars = market_inputs
-    assert home._market_summary()["phase"] == "rot"
+    assert {item["phase"] for item in home._market_summary()["indices"]} == {"rot"}
     state["logic"] = "ibd"
-    assert market.get_market_overview().phase == "gelb_startschuss"
+    assert market.get_market_overview().phase == "gruen"
     summary = home._market_summary()
-    assert summary["phase"] == "gelb_startschuss"
+    assert summary["phase"] is None
+    assert {item["phase"] for item in summary["indices"]} == {"gruen"}
     assert summary["logic"] == "ibd"
     assert snapshot.ampel_phase == "rot"
 
@@ -88,7 +112,7 @@ def test_overview_does_not_use_snapshot_of_other_logic(market_inputs, monkeypatc
 def test_missing_previous_volume_cannot_confirm_ftd(market_inputs):
     _state, _snapshot, bars = market_inputs
     baseline = compute_trend_ampel(bars, logic="ibd")
-    assert baseline[-1].phase == "gelb_startschuss"
+    assert baseline[-1].phase == "gruen"
     bars[-2]["volume"] = None
     assert compute_trend_ampel(bars, logic="ibd")[-1].phase == "rot"
 
@@ -112,7 +136,7 @@ def test_unrecorded_history_uses_selected_logic_with_explicit_notice(market_inpu
     state["logic"] = "ibd"
     new = reconstructed(snapshot)
     payload = new["payload"]
-    assert payload["trend"]["phase"] == "gelb_startschuss"
+    assert payload["trend"]["phase"] == "gruen"
     assert payload["trend"]["logic"] == "ibd"
     assert payload["trend"]["ruleset_version"] == AMPEL_RULESET_VERSION
     assert payload["logic_origin"] == "current_settings_reconstruction"
@@ -244,8 +268,7 @@ def test_new_rally_pressure_is_yellow_in_all_backend_views():
         floor_mark=latest.floor_mark, startschuss_low=latest.startschuss_low, logic="ibd")
     assert info.label == "GELB - Rally unter Druck" and info.tone == "warning"
     assert "neuer gültiger" in info.action
-    cycle = market._ampel_cycle(latest, anchor_date=latest.anchor_date,
-        floor_mark=latest.floor_mark, startschuss_low=latest.startschuss_low)
+    cycle = market._ampel_cycle(latest)
     assert cycle.ftd_negated and not cycle.startschuss_current
     assert cycle.startschuss_date == points[7].startschuss_date
     stored = market._trend_ampel_metrics(latest, ticker="^GSPC")

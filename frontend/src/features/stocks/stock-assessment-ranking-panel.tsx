@@ -1,5 +1,9 @@
 "use client";
+import { Badge } from "@/components/studio/badge";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
 
+
+import { useMember } from "@/components/member";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +25,7 @@ type ScoreKey = keyof typeof scoreLabels;
 
 export function StockAssessmentRankingPanel() {
   const beta = useBetaMode();
+  const member=useMember();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -45,7 +50,7 @@ export function StockAssessmentRankingPanel() {
   const query = useQuery({ queryKey: ["stock-screening", queryString], queryFn: () => api.stockScreening(queryString), enabled: open, staleTime: 60_000, refetchInterval: open && !beta ? 60_000 : false });
   const exportList = useMutation({ mutationFn: () => api.exportStockScreening(queryString) });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: api.jobs, enabled: open && !beta, refetchInterval: open ? 10_000 : false });
-  const reportWork = useQuery({ queryKey: ["report-work"], queryFn: api.reportWork, enabled: open && !beta, refetchInterval: open ? 15_000 : false });
+  const reportWork = useQuery({ queryKey: ["report-work"], queryFn: api.reportWork, enabled: open && !beta && !member, refetchInterval: open ? 15_000 : false });
   const discovered = jobs.data?.find((value) => ["refresh_stock_assessments", "smart_refresh_market_data"].includes(value.job_type) && !terminal.has(value.status));
   const selectedId = discovered?.job_id ?? jobId;
   const job = useQuery({
@@ -119,7 +124,7 @@ export function StockAssessmentRankingPanel() {
           <button type="button" title="Pflichtkriterium hinzufügen" aria-label="Pflichtkriterium hinzufügen" className={control} disabled={!criterion} onClick={() => { setRequired([...required, criterion]); setCriterion(""); setPage(0); }}><Plus size={20} /></button>
         </div>
         {!!required.length && <div className="flex flex-wrap gap-2">{required.map((label) => <span key={label} className="inline-flex max-w-full items-center gap-2 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-900"><span>{criteria.find(item => item.id === label)?.label ?? label}</span><button type="button" aria-label={label + " entfernen"} onClick={() => setRequired(required.filter((value) => value !== label))}><X size={14} /></button></span>)}</div>}
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-700" checked={completeOnly} onChange={(event) => { setCompleteOnly(event.target.checked); setPage(0); }} />Nur aktuelle Kurse mit Fundamentals, RS-Linie, RS-Rating und 13F</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-700" checked={completeOnly} onChange={(event) => { setCompleteOnly(event.target.checked); setPage(0); }} /><GlossaryText text={"Nur aktuelle Kurse mit Fundamentals, RS-Linie, RS-Rating und 13F"} /></label>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e3e8ef] pt-3">
           <label className="flex flex-wrap items-center gap-2 text-sm">{totalCount} Treffer<input aria-label="Ticker oder Firmenname suchen" className={control + " max-w-52"} maxLength={100} placeholder="Ticker / Firma" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} /></label>
           <label className="flex items-center gap-2 text-sm">Sortierung<select className={control} value={sort} onChange={(event) => { setSort(event.target.value as ScoreKey); setPage(0); }}>{Object.entries(scoreLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
@@ -128,10 +133,10 @@ export function StockAssessmentRankingPanel() {
       <ResearchTableTools id="screening" pinned={2} columns={["Platz","Aktie","Score","Technisch","Fundamental","Gleitende Durchschnitte","Chart","RS","Warnungen","Kursstand / Daten"]}/>
       <div className="overflow-x-auto">
         <table data-research="screening" className="research-table w-full min-w-[1040px] text-left text-sm text-[#172033]">
-          <thead className="border-y border-[#e3e8ef] bg-[#f6f8fb] text-xs text-[#687386]"><tr>{["Platz", "Aktie", "Score", "Technisch", "Fundamental", "Gleitende Durchschnitte", "Chart", "RS", "Warnungen", "Kursstand / Daten"].map((label) => <th key={label} className="px-3 py-3 font-medium">{label}</th>)}</tr></thead>
+          <thead className="border-y border-[#e3e8ef] bg-[#f6f8fb] text-xs text-[#687386]"><tr>{["Platz", "Aktie", "Score", "Technisch", "Fundamental", "Gleitende Durchschnitte", "Chart", "RS", "Warnungen", "Kursstand / Daten"].map((label) => <th key={label} className="px-3 py-3 font-medium"><GlossaryLabel text={label} /></th>)}</tr></thead>
           <tbody>{rows.map((row, index) => <tr key={row.ticker} className="border-b border-[#e3e8ef] hover:bg-teal-50/40">
             <td className="px-3 py-3 tabular-nums">{currentPage * 50 + index + 1}</td>
-            <td className="px-3 py-3"><Link className="font-semibold text-teal-800 hover:underline" href={"/stocks/" + encodeURIComponent(row.ticker)}>{row.ticker}</Link><div className="max-w-44 truncate text-xs text-[#687386]" title={row.name}>{row.name}</div></td>
+            <td className="px-3 py-3"><Link className="inline-flex items-center gap-2 font-semibold text-teal-800 hover:underline" href={"/stocks/" + encodeURIComponent(row.ticker)}><Badge ticker={row.ticker}/>{row.ticker}</Link><div className="max-w-44 truncate text-xs text-[#687386]" title={row.name}>{row.name}</div></td>
             <td className="px-3 py-3"><StatusChip tone={row.overall_status === "limited" ? "warning" : row.verdict_tone}>{row.overall_score} · {row.overall_status === "limited" ? `eingeschränkt (${Math.round((row.available_weight ?? 0) * 100)}%)` : row.verdict_label}</StatusChip></td>
             <td className="px-3 py-3">{row.technical_score.toFixed(0)}</td><td className="px-3 py-3">{row.fundamentals_available ? row.fundamental_score.toFixed(0) : "Fehlen"}</td>
             <td className="px-3 py-3">{row.moving_average_score.toFixed(0)}</td><td className="px-3 py-3">{row.chart_behavior_score}</td><td className="px-3 py-3">{row.rs_rating ?? "Fehlt"}</td>
@@ -140,7 +145,7 @@ export function StockAssessmentRankingPanel() {
           </tr>)}</tbody>
         </table>
       </div>
-      {!rows.length && <p className="p-4 text-sm text-[#687386]">{query.isLoading ? "Bestenliste lädt…" : "Keine Treffer für diese Auswahl."}</p>}
+      {!rows.length && <p className="p-4 text-sm text-[#687386]">{query.isLoading ? "Bestenliste lädt…" : member && summary?.universe_count == null && !error ? "Die persönliche Bestenliste wird nach der ersten Berechnung angezeigt. Du kannst sie mit „Universum bewerten“ starten." : "Keine Treffer für diese Auswahl."}</p>}
       <div className="flex items-center justify-between gap-3 p-4 text-sm text-[#687386]"><span>Seite {currentPage + 1} von {pageCount}</span><div className="flex gap-2">
         <button type="button" aria-label="Vorherige Seite" className={control} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={18} /></button>
         <button type="button" aria-label="Nächste Seite" className={control} disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={18} /></button>

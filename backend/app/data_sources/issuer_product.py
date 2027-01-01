@@ -67,13 +67,15 @@ def sg_final_bid(product: dict, properties: list[dict], *, now: datetime) -> Pri
 
 
 def vontobel_redemption(isin: str, data: dict) -> dict | None:
-    product = data.get("data", {})
+    product = (data or {}).get("data") or {}
+    if not isinstance(product, dict) or not product:
+        raise ValueError(f"Keine verifizierbaren Produktdaten für {isin}")
     if product.get("isin") != isin or product.get("currency") != "EUR":
         raise ValueError("Issuer product identity or currency mismatch")
     if not product.get("isEndOfLifeComplete"):
         return None
-    repayments = [row for row in data.get("disclaimers", []) if row.get("repaymentPrice") is not None]
-    fixings = [row for row in data.get("lifeCycle", []) if row.get("type") == 7]
+    repayments = [row for row in (data.get("disclaimers") or []) if row and row.get("repaymentPrice") is not None]
+    fixings = [row for row in (data.get("lifeCycle") or []) if row and row.get("type") == 7]
     if len(repayments) != 1 or len(fixings) != 1:
         return None
     repayment = repayments[0]

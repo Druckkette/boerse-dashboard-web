@@ -1,0 +1,6 @@
+Adapted from Fred6725/relative-strength, fork of skyte/relative-strength, maintained by Fred6725 and modified by maximbelyayev.
+Source revision: 848d15839cfe6314ea78939331d4a438167f5e84
+Source: https://github.com/Fred6725/relative-strength
+License: Apache-2.0 (see LICENSE).
+
+The three scoring functions in core.py are copied verbatim. Imports, module structure and the percentile adapter were added for the dashboard. No IBD affiliation or licensed IBD data is implied.

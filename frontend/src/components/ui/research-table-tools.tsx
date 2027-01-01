@@ -1,4 +1,5 @@
 "use client";
+import { storageKey } from "@/lib/member-storage";
 import { useEffect, useState } from "react";
 export function ResearchTableTools({
   id,
@@ -14,7 +15,7 @@ export function ResearchTableTools({
   useEffect(() => {
     try {
       const saved = JSON.parse(
-        localStorage.getItem(`research-columns:${id}`) || "{}",
+        localStorage.getItem(storageKey(`research-columns:${id}`)) || "{}",
       );
       // Browser-only presentation preferences are restored after hydration.
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -39,7 +40,7 @@ export function ResearchTableTools({
     setCompact(dense);
     try {
       localStorage.setItem(
-        `research-columns:${id}`,
+        storageKey(`research-columns:${id}`),
         JSON.stringify({ hidden: next, compact: dense }),
       );
     } catch {

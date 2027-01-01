@@ -184,3 +184,15 @@ def test_combined_dispatch_runs_on_empty_stop_tick_and_preserves_stop_legacy(sto
     assert calls == [[]]
     stop_alerts.deliver_stop_alerts([], sender, now=NOW)
     assert calls == [[]]  # Legacy standalone stop calls do not dispatch empty data.
+
+
+def test_web_push_only_accepts_once_without_pushover_credentials(store, monkeypatch):
+    from app.services import web_push
+    events = []
+    monkeypatch.setattr(web_push, "devices", lambda: [{"id": "test"}])
+    monkeypatch.setattr(web_push, "deliver", lambda targets, kind: events.append(kind) or True)
+    prefs = configured().model_copy(update={"pushover_enabled": False})
+    for _ in range(2):
+        delivery.deliver_notifications([item()], app_settings=prefs, now=NOW,
+                                       send_message=lambda **kw: pytest.fail("Pushover disabled"))
+    assert events == ["monitor"]

@@ -58,7 +58,7 @@ def fetch_fmp_earnings_calendar(
     except requests.exceptions.Timeout as exc:
         raise RuntimeError("FMP Earnings-Kalender: Timeout") from exc
     except requests.exceptions.ConnectionError as exc:
-        raise RuntimeError(f"FMP Earnings-Kalender: Verbindung fehlgeschlagen: {exc}") from exc
+        raise RuntimeError("FMP Earnings-Kalender: Verbindung fehlgeschlagen") from exc
     if response.status_code != 200:
         body = compact_fmp_response_body(response)
         raise RuntimeError(
@@ -99,6 +99,7 @@ def fetch_nasdaq_earnings_calendar(
     end_date: date,
     timeout: int = 20,
     session: requests.Session | None = None,
+    progress=None, failures_out=None, unqueried_out=None,
 ) -> list[EarningsCalendarEntry]:
     """Fetch the public Nasdaq calendar one weekday at a time.
 
@@ -112,12 +113,22 @@ def fetch_nasdaq_earnings_calendar(
     client.headers.update(NASDAQ_REQUEST_HEADERS)
     entries: list[EarningsCalendarEntry] = []
     failures: list[str] = []
+    consecutive = 0
     successful_dates = 0
-    current = start_date
-    while current <= end_date:
-        if current.weekday() >= 5:
-            current += timedelta(days=1)
-            continue
+    from app.services.market_calendar import common_market_sessions
+    days = [stamp.date() for stamp in common_market_sessions("SPY", "SPY", start_date, end_date)]
+    # During outages start with current releases, then future and past sessions.
+    today = date.today()
+    if start_date <= today <= end_date:
+        days.sort(key=lambda d: (abs((d-today).days), d < today))
+    for index, current in enumerate(days):
+        if consecutive >= 3:
+            if unqueried_out is not None:
+                unqueried_out.extend(d.isoformat() for d in days[index:])
+            break
+        if progress:
+            progress(8+int(48*index/max(1,len(days)-1)), "Nasdaq · "+current.isoformat())
+        consecutive += 1
         try:
             response = client.get(
                 NASDAQ_EARNINGS_CALENDAR_URL,
@@ -126,11 +137,9 @@ def fetch_nasdaq_earnings_calendar(
             )
         except requests.exceptions.Timeout:
             failures.append(f"{current.isoformat()}: Timeout")
-            current += timedelta(days=1)
             continue
         except requests.exceptions.ConnectionError as exc:
             failures.append(f"{current.isoformat()}: Verbindung fehlgeschlagen ({exc})")
-            current += timedelta(days=1)
             continue
         if response.status_code != 200:
             body = str(getattr(response, "text", "") or "").strip()[:300]
@@ -138,25 +147,32 @@ def fetch_nasdaq_earnings_calendar(
                 f"{current.isoformat()}: HTTP {response.status_code}"
                 + (f" ({body})" if body else "")
             )
-            current += timedelta(days=1)
+            if response.status_code in (401,403,429):
+                if unqueried_out is not None:
+                    unqueried_out.extend(d.isoformat() for d in days[index+1:])
+                break
             continue
         try:
             payload = response.json()
         except ValueError:
             failures.append(f"{current.isoformat()}: ungültiges JSON")
-            current += timedelta(days=1)
             continue
-        successful_dates += 1
         data = payload.get("data") if isinstance(payload, dict) else None
         rows = data.get("rows") if isinstance(data, dict) else None
-        for row in rows or []:
+        if not isinstance(rows,list):
+            failures.append(f"{current.isoformat()}: Daten fehlen")
+            continue
+        consecutive = 0
+        successful_dates += 1
+        for row in rows:
             if not isinstance(row, dict):
                 continue
             parsed = _parse_nasdaq_entry(row, event_date=current)
             if parsed is not None:
                 entries.append(parsed)
-        current += timedelta(days=1)
 
+    if failures_out is not None:
+        failures_out.extend(x.split(":")[0] for x in failures)
     if successful_dates == 0:
         detail = "; ".join(failures[:3])
         raise RuntimeError(
@@ -167,13 +183,16 @@ def fetch_nasdaq_earnings_calendar(
 
 
 def fetch_yfinance_earnings_calendar(*, start_date: date, end_date: date,
-                                     tickers: list[str]) -> list[EarningsCalendarEntry]:
+                                     tickers: list[str],progress=None) -> list[EarningsCalendarEntry]:
     """Bounded fallback for tracked stocks when Nasdaq has no usable dates."""
     import yfinance as yf
     from app.data_sources.yfinance_client import _next_earnings_date
 
     entries = []
-    for ticker in list(dict.fromkeys(tickers))[:100]:
+    unique = list(dict.fromkeys(tickers))[:100]
+    for index,ticker in enumerate(unique):
+        if progress:
+            progress(58+int(30*index/len(unique)), f"Yahoo · {index+1} von {len(unique)}")
         try:
             event_date = _next_earnings_date(yf.Ticker(ticker))
         except Exception:

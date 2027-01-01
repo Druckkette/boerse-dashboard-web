@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
 import pandas as pd
+import requests
 
 from app.data_sources.sec_request import sec_get
 
@@ -60,17 +61,19 @@ def discover_filings(since: date, until: date, *, user_agent: str) -> list[dict]
             )
         )
         response = sec_get(url, user_agent=user_agent, timeout=45)
-        response.raise_for_status()
-        result = response.json()["hits"]
+        if response.status_code >= 500 and since < until:
+            response.close()
+            return _split_filing_search(since, until, user_agent=user_agent)
+        try:
+            response.raise_for_status()
+            result = response.json()["hits"]
+        finally:
+            response.close()
         total = result["total"]["value"]
         if total >= 10000 or result["total"].get("relation") != "eq":
-            # Fail explicitly rather than silently truncating a busy filing window.
             if since >= until:
                 raise RuntimeError("SEC 13F search exceeds the daily result limit.")
-            middle = since + (until - since) // 2
-            return discover_filings(since, middle, user_agent=user_agent) + discover_filings(
-                middle + timedelta(days=1), until, user_agent=user_agent
-            )
+            return _split_filing_search(since, until, user_agent=user_agent)
         hits = result["hits"]
         for hit in hits:
             row = hit["_source"]
@@ -95,6 +98,59 @@ def discover_filings(since: date, until: date, *, user_agent: str) -> list[dict]
         if not hits:
             raise RuntimeError("Incomplete SEC 13F search pagination")
     return sorted(found.values(), key=lambda row: (row["filing_date"], row["accession"]))
+
+
+def _split_filing_search(since: date, until: date, *, user_agent: str) -> list[dict]:
+    middle = since + (until - since) // 2
+    return discover_filings(since, middle, user_agent=user_agent) + discover_filings(
+        middle + timedelta(days=1), until, user_agent=user_agent,
+    )
+
+
+def daily_index_filings(
+    day: date, cache_dir: Path, *, user_agent: str, cached_only: bool = False,
+) -> list[dict] | None:
+    """Cross-check a closed filing day using EDGAR's official master index."""
+    from app.data_sources.edgar_index import index_published
+    if not index_published(day):
+        return None
+    index_dir = cache_dir / "daily-index"
+    index_dir.mkdir(exist_ok=True)
+    path = index_dir / f"{day.isoformat()}.idx"
+    if path.exists():
+        content = path.read_text()
+    elif cached_only:
+        return None
+    else:
+        quarter = (day.month - 1) // 3 + 1
+        url = (f"https://www.sec.gov/Archives/edgar/daily-index/{day.year}/QTR{quarter}/"
+               f"master.{day:%Y%m%d}.idx")
+        with sec_get(url, user_agent=user_agent, timeout=30) as response:
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            content = response.content.decode("latin-1")
+    header, separator, body = content.partition("CIK|Company Name|Form Type|Date Filed|File Name")
+    if not separator:
+        header, separator, body = content.partition("CIK|Company Name|Form Type|Date Filed|Filename")
+    if not separator or "EDGAR" not in header:
+        raise ValueError("Invalid SEC daily master index")
+    filings = []
+    for line in body.splitlines():
+        columns = line.split("|")
+        if len(columns) != 5 or columns[2] not in {"13F-HR", "13F-HR/A"}:
+            continue
+        cik, _, form, filed, filename = columns
+        match = re.fullmatch(r"edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt", filename)
+        if not match or not cik.isdigit() or int(match[1]) != int(cik) or filed not in {day.isoformat(), day.strftime("%Y%m%d")}:
+            raise ValueError("Invalid 13F entry in SEC daily master index")
+        filings.append({"accession": match[2], "cik": cik.zfill(10), "period": None,
+                        "filing_date": day.isoformat(), "form": form})
+    if not any(row.partition("|")[0].isdigit() and row.count("|") == 4 for row in body.splitlines()):
+        raise ValueError("Empty SEC daily master index")
+    if not path.exists():
+        _atomic_write(path, content.encode())
+    return filings
 
 
 def _text(element: ET.Element, name: str, default: str = "") -> str:
@@ -122,8 +178,10 @@ def parse_submission(content: bytes, filing: dict) -> dict:
             break
         except ValueError:
             continue
-    if period != filing["period"] or _text(cover, "cik").zfill(10) != filing["cik"]:
+    if (filing["period"] and period != filing["period"]) or _text(cover, "cik").zfill(10) != filing["cik"]:
         raise ValueError("SEC search and source document disagree")
+    if period is None:
+        raise ValueError("Missing SEC reporting period")
     report_day = date.fromisoformat(period)
     next_day = report_day + timedelta(days=1)
     if report_day.month not in {3, 6, 9, 12} or next_day.day != 1 or period > filing["filing_date"]:
@@ -168,6 +226,7 @@ def parse_submission(content: bytes, filing: dict) -> dict:
     ]
     return {
         **filing,
+        "period": period,
         "amendment_type": amendment,
         "amendment_number": _text(cover, "amendmentNo", "0"),
         "holdings": rows,
@@ -186,11 +245,16 @@ def load_filing(filing: dict, directory: Path, *, user_agent: str) -> dict:
     path = directory / (filing["accession"] + ".txt.gz")
     digest_path = path.with_suffix(".sha256")
     content = None
-    if path.exists() and digest_path.exists():
+    rejected_path = path.with_suffix(".rejected.gz")
+    rejected_digest = path.with_suffix(".rejected.sha256")
+    for candidate, digest in ((path, digest_path), (rejected_path, rejected_digest)):
+        if not candidate.exists() or not digest.exists():
+            continue
         try:
-            raw = gzip.decompress(path.read_bytes())
-            if hashlib.sha256(raw).hexdigest() == digest_path.read_text().strip():
+            raw = gzip.decompress(candidate.read_bytes())
+            if hashlib.sha256(raw).hexdigest() == digest.read_text().strip():
                 content = raw
+                break
         except (OSError, EOFError):
             pass
     if content is None:
@@ -202,7 +266,8 @@ def load_filing(filing: dict, directory: Path, *, user_agent: str) -> dict:
         try:
             parsed = parse_submission(content, filing)
         except ValueError as exc:
-            _atomic_write(path.with_suffix(".rejected.gz"), gzip.compress(content, mtime=0))
+            _atomic_write(rejected_path, gzip.compress(content, mtime=0))
+            _atomic_write(rejected_digest, hashlib.sha256(content).hexdigest().encode())
             # Preserve a malformed as-filed source, but do not replace validated
             # holdings with an incomplete or ambiguous correction.
             return {**filing, "validation_error": str(exc), "holdings": []}
@@ -222,9 +287,71 @@ def build_live_dataset(
     *, since: date, baseline: str, previous: str, cache_dir: Path, user_agent: str, progress=None
 ) -> tuple[Path, dict]:
     today = datetime.now(UTC).date()
-    filings = discover_filings(since, today, user_agent=user_agent)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    state_path = cache_dir / "live-state.json"
+    try:
+        state = json.loads(state_path.read_text())
+        checked = date.fromisoformat(state["checked_on"])
+        full_checked = date.fromisoformat(state["full_checked_on"])
+        incremental = (state["coverage_since"] == since.isoformat()
+                       and full_checked <= checked <= today
+                       and (today - full_checked).days < 7)
+    except (OSError, ValueError, KeyError, TypeError):
+        state, incremental = {}, False
+    # Recheck recent days for delayed indexing and corrections; reconcile the
+    # whole window weekly, including removals outside the overlap.
+    search_since = max(since, checked - timedelta(days=3)) if incremental else since
+    # Reconcile closed weekdays since the previous successful run. On a
+    # fresh installation the search covers history and we verify the last week.
+    index_start = max(search_since, today - timedelta(days=7))
+    days = [
+        index_start + timedelta(days=offset)
+        for offset in range((today - index_start).days)
+        if (index_start + timedelta(days=offset)).weekday() < 5
+    ]
+    recent = discover_filings(search_since, today, user_agent=user_agent) if search_since <= today else []
+    retained = [row for row in state.get("filings", []) if row["filing_date"] < search_since.isoformat()] if incremental else []
+    by_accession = {row["accession"]: row for row in [*retained, *recent]}
+    for day in days:
+        indexed = daily_index_filings(day, cache_dir, user_agent=user_agent, cached_only=True)
+        for row in indexed or []:
+            by_accession.setdefault(row["accession"], row)
+    filings = sorted(by_accession.values(), key=lambda row: (row["filing_date"], row["accession"]))
+    signature = hashlib.sha256(json.dumps({
+        "filings": filings, "baseline": baseline, "previous": previous,
+        "engine": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    }, sort_keys=True).encode()).hexdigest()
+    old_accessions = {row["accession"] for row in state.get("filings", [])}
+
+    def publish_status(status: dict, target: Path) -> dict:
+        # Fetch missing indices after the filings are safely assembled. An
+        # index-specific restriction must not interrupt this filing import.
+        index_checked = None
+        index_error = None
+        for day in days:
+            try:
+                indexed = daily_index_filings(day, cache_dir, user_agent=user_agent)
+                if indexed is not None:
+                    index_checked = day.isoformat()
+            except (RuntimeError, ValueError, requests.RequestException) as exc:
+                index_error = type(exc).__name__
+                break
+        status = {**status, "checked_at": datetime.now(UTC).isoformat(),
+                  "incremental_search": incremental, "search_window_start": search_since.isoformat(),
+                  "new_filings_count": len(set(by_accession) - old_accessions),
+                  "daily_index_checked": index_checked, "daily_index_error": index_error}
+        _atomic_write(state_path, json.dumps({
+            "coverage_since": since.isoformat(), "checked_on": today.isoformat(),
+            "full_checked_on": state["full_checked_on"] if incremental else today.isoformat(),
+            "filings": filings, "signature": signature, "artifact": target.name, "status": status,
+        }).encode())
+        return status
+
+    cached_path = cache_dir / f"live-{signature}.zip"
+    if state.get("signature") == signature and cached_path.is_file():
+        return cached_path, publish_status(state["status"], cached_path)
     relevant = [
-        row for row in filings if row["period"] >= previous and row["period"] <= today.isoformat()
+        row for row in filings if not row["period"] or previous <= row["period"] <= today.isoformat()
     ]
     completed = []
     excluded = []
@@ -261,7 +388,7 @@ def build_live_dataset(
                                         if key != "holdings"
                                     }
                                 )
-                            else:
+                            elif previous <= parsed["period"] <= today.isoformat():
                                 writer.writerows(parsed.pop("holdings"))
                                 completed.append(parsed)
                             if progress and (index % 25 == 0 or index == len(relevant)):
@@ -308,15 +435,6 @@ def build_live_dataset(
                     for row in completed
                 ],
             )
-        signature = hashlib.sha256(
-            json.dumps(
-                {
-                    "filings": completed,
-                    "engine": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                },
-                sort_keys=True,
-            ).encode()
-        ).hexdigest()
         target = cache_dir / f"live-{signature}.zip"
         if target.exists():
             temporary.unlink()
@@ -344,7 +462,7 @@ def build_live_dataset(
         ],
         "source_url": SEARCH_URL,
     }
-    return target, status
+    return target, publish_status(status, target)
 
 
 def effective_submissions(indexes: list[pd.DataFrame]) -> pd.DataFrame:

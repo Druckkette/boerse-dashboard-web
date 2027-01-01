@@ -13,6 +13,11 @@ def operation_status():
     session = completed_us_market_session(now).date
     with SessionLocal() as db:
         latest = db.scalar(select(Job).where(Job.job_type == "position_atr_monitor", Job.status == "done").order_by(Job.finished_at.desc().nullslast()).limit(1))
+        attempt = db.scalar(select(Job).where(Job.job_type == "position_atr_monitor").order_by(Job.created_at.desc()).limit(1))
+        attempt_data = dict(status=attempt.status, at=attempt.created_at.isoformat(),
+                            missing_quotes=sum((i.get("monitor") or {}).get("alert_reason") == "no_fresh_quote"
+                                               for i in (attempt.result_json or {}).get("items", [])),
+                            delivery_failures=((attempt.result_json or {}).get("alert_delivery") or {}).get("failed")) if attempt else None
         count, oldest = db.execute(select(func.count(), func.min(Job.created_at)).where(Job.status == "queued")).one()
         active = db.execute(select(Job.job_type, Job.heartbeat_at).where(Job.status == "running").order_by(Job.heartbeat_at).limit(20)).all()
         total, current, oldest_calculation = db.execute(select(func.count(), func.count().filter(StockAssessmentSnapshot.as_of >= session), func.min(StockAssessmentSnapshot.as_of))).one()
@@ -21,7 +26,7 @@ def operation_status():
         backup_value = {key: value for key, value in (backup.value_json or {}).items() if key in {"checked_at", "sha256", "check", "restore_tested_at"}} if backup else None
     return dict(generated_at=now.isoformat(), completed_session=session.isoformat(),
         monitor_last_success=latest.finished_at.isoformat() if latest and latest.finished_at else None,
-        monitor_queue=monitor_queue_status(),
+        monitor_queue=monitor_queue_status(), monitor_last_attempt=attempt_data,
         queued=count, oldest_queued_at=oldest.isoformat() if oldest else None,
         oldest_queue_seconds=max(0, (now - oldest).total_seconds()) if oldest else None,
         active=[dict(type=kind, heartbeat_at=heartbeat.isoformat() if heartbeat else None, stale=heartbeat is None or (now - heartbeat).total_seconds() > 300) for kind, heartbeat in active],

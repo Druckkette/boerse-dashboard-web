@@ -13,11 +13,8 @@ def settings_store(monkeypatch):
     store = {"position_monitor_enabled": True, "position_monitor_threshold_atr": 1.5}
     monkeypatch.setattr(service.settings_repository, "read_settings", lambda: deepcopy(store))
     monkeypatch.setattr(service, "get_runtime_config_value", lambda key: "")
-    def save(values):
-        store.clear()
-        store.update(deepcopy(values))
-        return deepcopy(store)
-    monkeypatch.setattr(service.settings_repository, "write_settings", save)
+    from contextlib import nullcontext
+    monkeypatch.setattr(service.settings_repository, "edit_settings", lambda: nullcontext(store))
     return store
 
 

@@ -9,7 +9,7 @@ from typing import Any, Callable
 from math import isfinite
 from zoneinfo import ZoneInfo
 
-from app.domain.market.ampel import AMPEL_RULESET_VERSION
+from app.domain.market.ampel import AMPEL_RULESET_VERSION, POWER_TREND_RULESET_VERSION
 from app.domain.market.constants import DEFAULT_MARKET_UNIVERSE_KEY
 from app.domain.stocks.industry_groups import TAXONOMY_VERSION
 from app.repositories import earnings as earnings_repository
@@ -61,6 +61,8 @@ def _index_summary(ticker: str, label: str, points: list[Any] | None = None) -> 
         return {"ticker": ticker, "label": label, "status": "missing", "quote": quote}
     current = points[-1]
     previous = points[-2] if len(points) > 1 else None
+    if previous and previous.date != previous_us_market_session_date(current.date):
+        previous = None
     status = "available" if current.date == completed.date else "stale"
     if previous is None and status == "available":
         status = "partial"
@@ -124,13 +126,22 @@ def _market_summary() -> dict[str, Any]:
             trend = None
         item.update({
             "phase": trend.phase if trend else None,
-            "phase_label": _phase_label(trend.phase if trend else None),
+            "phase_label": getattr(trend, "phase_label", None) or _phase_label(trend.phase if trend else None),
+            "ruleset_version": getattr(trend, "ruleset_version", None),
+            "market_status": getattr(trend, "market_status", None),
+            "trend_quality": getattr(trend, "trend_quality", None),
+            "active_dist_count": getattr(trend, "active_dist_count", None),
+            "rolling_dist_count_25": getattr(trend, "rolling_dist_count_25", None),
+            "distribution_cycle_start_date": getattr(trend, "distribution_cycle_start_date", None),
             "phase_as_of": trend.as_of if trend else None,
             "phase_status": (
                 "missing" if trend is None else "stale" if trend.as_of != completed.date.isoformat()
                 else "partial" if not trend.price_data_complete else "available"
             ),
             "phase_reason": trend.phase_reason if trend else None,
+            "last_changed_at": getattr(trend, "last_changed_at", None),
+            "last_change_reason": getattr(trend, "last_change_reason", None),
+            "last_cycle_event": getattr(trend, "last_cycle_event", None),
             "previous_phase": getattr(trend, "previous_phase", None),
             "previous_phase_label": _phase_label(getattr(trend, "previous_phase", None)),
             "previous_phase_as_of": getattr(trend, "previous_phase_as_of", None),
@@ -144,10 +155,10 @@ def _market_summary() -> dict[str, Any]:
         })
         indices.append(item)
     current_indices = [item for item in indices if item["phase_status"] == "available"]
-    phases = {item["phase"] for item in current_indices}
     complete = len(current_indices) == len(indices)
-    phase = (next(iter(phases)) if len(phases) == 1 else "mixed") if complete else None
-    phase_label = "Uneinheitlich" if phase == "mixed" else _phase_label(phase) if complete else "Marktstand unvollständig"
+    # No combined signal: even matching index phases remain independent calls.
+    phase = None
+    phase_label = "Eigenständige Indexampeln" if complete else "Marktstand unvollständig"
     summary = " · ".join(f"{item['label']}: {item['phase_label']}" for item in current_indices)
     if not complete:
         summary = f"{len(current_indices)} von {len(indices)} Index-Ampeln aktuell. " + summary
@@ -158,6 +169,7 @@ def _market_summary() -> dict[str, Any]:
             "current_session_as_of": expected.date.isoformat(),
         },
         "logic": logic,
+        "index_isolated": True,
         "phase": phase,
         "phase_label": phase_label,
         "summary": summary,
@@ -189,8 +201,10 @@ def _deduplicated_price_bars(rows: list[Any]) -> list[Any]:
 
 
 def _portfolio_summary() -> dict[str, Any]:
-    from app.services.portfolio import _normalize_position_quote
+    from app.services.portfolio import _normalize_position_quote, yahoo_quote_currency
+    from app.services.money import conversion
     rows = portfolio_repository.list_open_positions()
+    units = {r.ticker: getattr(r, "current_price_currency", "") if getattr(r, "current_price_source", "") == "price_cache" else yahoo_quote_currency(r.ticker) for r in rows}
     rows = [_normalize_position_quote(row) for row in rows]
     prices_by_ticker = price_repository.list_price_bars_for_tickers(
         [row.ticker for row in rows], start_date=date.today() - timedelta(days=14)
@@ -204,8 +218,13 @@ def _portfolio_summary() -> dict[str, Any]:
     pairs: list[tuple[Any, Any, Any]] = []
     for row in rows:
         bars = _deduplicated_price_bars(prices_by_ticker.get(row.ticker.upper(), []))
-        if len(bars) >= 2:
-            pairs.append((row, bars[-2], bars[-1]))
+        if len(bars) >= 2 and bars[-2].date == previous_us_market_session_date(bars[-1].date):
+            from types import SimpleNamespace
+            unit = units[row.ticker] or yahoo_quote_currency(row.ticker)
+            # Fixed FX for both legs isolates daily price movement.
+            fx = conversion(unit, row.currency)
+            if fx:
+                pairs.append((row, *(SimpleNamespace(date=b.date, close=b.close * fx.rate) for b in bars[-2:])))
 
     daily_status, daily_change, daily_as_of = "missing", None, None
     if rows and len(currencies) > 1:
@@ -409,14 +428,17 @@ def get_cached_home_dashboard() -> dict[str, Any]:
     database aggregation on navigation while keeping newly stored snapshots
     visible almost immediately.  It never triggers external data retrieval.
     """
+    from app.members import context
+    if context.enabled:
+        return get_home_dashboard()
     global _home_cache
     now = monotonic()
     logic = _selected_market_ampel_logic()
     with _home_cache_lock:
-        if _home_cache and _home_cache[1] == f"{logic}:{AMPEL_RULESET_VERSION}" and now - _home_cache[0] < _HOME_CACHE_TTL_SECONDS:
+        if _home_cache and _home_cache[1] == f"{logic}:{AMPEL_RULESET_VERSION}:{POWER_TREND_RULESET_VERSION}" and now - _home_cache[0] < _HOME_CACHE_TTL_SECONDS:
             return _home_cache[2]
         payload = get_home_dashboard()
-        _home_cache = (now, f"{logic}:{AMPEL_RULESET_VERSION}", payload)
+        _home_cache = (now, f"{logic}:{AMPEL_RULESET_VERSION}:{POWER_TREND_RULESET_VERSION}", payload)
         return payload
 
 

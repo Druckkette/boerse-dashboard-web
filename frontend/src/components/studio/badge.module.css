@@ -1,0 +1,26 @@
+.badge {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted, #52616c);
+  background: var(--panel-soft, #eef2f4);
+  user-select: none;
+}
+.badge .sheet {
+  position: absolute;
+  width: 600%;
+  height: 600%;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+}
+
+.badge[data-logo] { background:#fff; }
+.badge .single { width:80%; height:80%; object-fit:contain; }

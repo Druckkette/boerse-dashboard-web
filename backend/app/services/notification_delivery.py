@@ -1,4 +1,4 @@
-"""Persistent Pushover routing, batching and scheduled summaries.
+"""Persistent notification routing, batching and scheduled summaries.
 
 Detection owns signal transitions; this module owns durable delivery acceptance.
 A queued, muted or digested signal is accepted exactly once and does not need to
@@ -21,6 +21,7 @@ from sqlalchemy import select, text
 
 from app.db.models import AppSetting
 from app.db.session import SessionLocal
+from app.services.notification_symbols import notification_symbol
 
 logger = logging.getLogger(__name__)
 STATE_KEY = "notification_dispatch_state"
@@ -392,7 +393,7 @@ def _dispatch_state(
                 _log(
                     entry,
                     status="suppressed",
-                    detail="Für diese Meldungsart ist Pushover ausgeschaltet.",
+                    detail="Für diese Meldungsart ist der Versand ausgeschaltet.",
                     now=now,
                 )
             )
@@ -545,9 +546,12 @@ def _dispatch_state(
             continue
         title, message, priority = _render_group(entries)
         try:
-            response = sender(title=title, message=message, priority=priority)
+            response = sender(
+                title=title, message=message, priority=priority,
+                symbol=notification_symbol([entry["alert"] for entry in entries]),
+            )
             if int(response.get("status", 0)) != 1:
-                raise RuntimeError("Pushover hat den Versand nicht bestätigt.")
+                raise RuntimeError("Kein Dienst hat den Versand bestätigt.")
         except Exception as exc:
             result["failed"] += 1
             result["errors"].append(f"{type(exc).__name__}: {exc}")
@@ -585,7 +589,7 @@ def _dispatch_state(
                     detail=(
                         f"Gemeinsam mit {len(entries)} Hinweisen als eine Nachricht zugestellt."
                         if len(entries) > 1
-                        else "Pushover hat den Versand bestätigt."
+                        else f"Versand bestätigt über {response.get('channels') or 'Pushover'}."
                     ),
                     now=now,
                     title=title,
@@ -705,9 +709,9 @@ def _dispatch_state(
                 title, message = _render_summary(digest_entries, summary, due_date)
                 priority = int(summary.get("priority", 0))
                 try:
-                    response = sender(title=title, message=message, priority=priority)
+                    response = sender(title=title, message=message, priority=priority, symbol="summary")
                     if int(response.get("status", 0)) != 1:
-                        raise RuntimeError("Pushover hat die Tagesübersicht nicht bestätigt.")
+                        raise RuntimeError("Kein Dienst hat die Tagesübersicht bestätigt.")
                 except Exception as exc:
                     result["failed"] += 1
                     state["summary_retry_at"] = (now + timedelta(minutes=5)).isoformat()
@@ -829,20 +833,26 @@ def _deliver(
     now = now.replace(tzinfo=UTC) if now.tzinfo is None else now
     values = _mapping(app_settings)
     result = _empty_result()
-    if not values.get("pushover_enabled"):
-        result.update(skipped=len(alerts), reason="Pushover ist ausgeschaltet.")
+    from app.services import web_push
+    targets = web_push.devices()
+    if not values.get("pushover_enabled") and not targets:
+        result.update(skipped=len(alerts), reason="Kein Benachrichtigungsdienst aktiviert.")
         return result
     runtime = get_settings()
     user = get_runtime_config_value("PUSHOVER_USER_KEY") or runtime.pushover_user_key
     token = get_runtime_config_value("PUSHOVER_APP_TOKEN") or runtime.pushover_app_token
     dry_run = get_runtime_config_bool("PUSHOVER_DRY_RUN", runtime.pushover_dry_run)
-    if dry_run or not user or not token:
+    use_pushover = values.get("pushover_enabled") and not dry_run and user and token
+    if not use_pushover and not targets:
         result.update(skipped=len(alerts), reason="Testmodus aktiv oder Pushover-Zugang fehlt.")
         return result
     callback = send_message or _send_pushover_message
 
     def sender(**kwargs):
-        return callback(user_key=user, app_token=token, **kwargs)
+        kind = "summary" if kwargs.get("symbol") == "summary" else "monitor"
+        return web_push.dispatch(
+            targets, kind, (lambda: callback(user_key=user, app_token=token, **kwargs)) if use_pushover else None,
+        )
 
     try:
         with SessionLocal() as db:

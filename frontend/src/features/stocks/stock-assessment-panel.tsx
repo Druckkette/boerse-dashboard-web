@@ -1,21 +1,25 @@
 "use client";
 import { GlossaryLabel } from "@/components/ui/explanation";
 import { findExplanation } from "@/lib/glossary/index";
-import { AssessmentReason } from "./assessment-reason";
+
 import { ProductDetails } from "@/components/ui/product-details";
+import { useProductUi, useStudio } from "@/components/ui/ui-mode-provider";
 import { useBetaMode } from "@/components/beta-mode-provider";
 
 import { AlertTriangle, CalendarClock, CheckCircle2, Gauge, TrendingUp, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { StatusChip } from "@/components/ui/status-chip";
-import { assessmentCriterionLabel } from "./assessment-criteria";
+import journal from "@/features/market/market-journal.module.css";
+import { assessmentCriteria, assessmentCriterionLabel } from "./assessment-criteria";
 import { criterionResults } from "./assessment-criterion-results";
 import { assessmentDisplayText } from "./assessment-display-text";
 import { MetricDetail } from "./metric-detail";
+import { AssessmentReason } from "./assessment-reason";
 import { AssessmentCriterionNote } from "./assessment-criterion-note";
 import { api } from "@/lib/api/client";
 import type { AssessmentV2Detail, StockAssessment, StockAssessmentCheck, StockAssessmentSignal, Tone } from "@/lib/types/api";
+import styles from "./stock-journal.module.css";
 
 export function StockAssessmentPanel({ ticker, mode = "all" }: { ticker: string; mode?: "all" | "overview" | "technical" }) {
   const clean = ticker.toUpperCase();
@@ -50,6 +54,8 @@ export function StockAssessmentPanel({ ticker, mode = "all" }: { ticker: string;
 }
 
 function AssessmentContent({ assessment, mode }: { assessment: StockAssessment; mode: "all" | "overview" | "technical" }) {
+  const studioOverview = useStudio() && mode === "overview";
+  const journalView = useProductUi() && mode === "overview";
   const checksByCategory = groupChecks(assessment.checks);
   const signalsByCategory = groupSignals(assessment.chart_signals.filter(signal => signal.score_relevant !== false));
   const contextSignals = groupSignals(assessment.chart_signals.filter(signal => signal.score_relevant === false));
@@ -63,16 +69,20 @@ function AssessmentContent({ assessment, mode }: { assessment: StockAssessment; 
           <p className="font-semibold">Bewertung mit eingeschränkter Datenbasis</p>
           <ul className="mt-1 space-y-1">
             {Object.entries(assessment.data_quality).filter(([, item]) => item.status !== "fresh").map(([key, item]) => (
-              <li key={key}>{item.label}: {item.status === "missing" ? "fehlt" : "nicht aktuell bestätigt"} · Stand {item.as_of ?? "unbekannt"}{item.expected ? ` · erwartet ${item.expected}` : ""}</li>
+              <li key={key}>
+                <GlossaryLabel text={item.label} />: {item.preliminary_as_of
+                  ? `Einzelmeldungen zum ${item.preliminary_as_of} liegen vor. ${item.as_of ? `Die Bewertung nutzt den bestätigten Stand vom ${item.as_of}.` : "Für die Bewertung fehlt der bestätigte Quartalsstand."}`
+                  : <>{item.status === "missing" ? "fehlt" : "nicht aktuell bestätigt"} · Stand {item.as_of ?? "unbekannt"}{item.expected ? ` · erwartet ${item.expected}` : ""}</>}
+              </li>
             ))}
           </ul>
         </div>
       ) : null}
-      <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
+      {studioOverview ? <p className="studioSource">Stand {assessment.as_of} · {friendlyAssessmentMessage(assessment.message)}</p> : <div className={journalView ? `${journal.journal} ${styles.assessment}` : "rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.05)]"}>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold text-[#172033]">Aktienbewertung</h2>
+              <h2 className={journalView ? styles.title : "text-lg font-semibold text-[#172033]"}>Aktienbewertung</h2>
               <StatusChip tone={assessment.verdict_tone}>{assessment.verdict_label}</StatusChip>
               {assessment.earnings && (
                 <StatusChip tone={assessment.earnings.tone}>Earnings {assessment.earnings.trading_days ?? "-"}T</StatusChip>
@@ -83,8 +93,8 @@ function AssessmentContent({ assessment, mode }: { assessment: StockAssessment; 
               Stand {assessment.as_of} · {friendlyAssessmentMessage(assessment.message)}
             </p>
           </div>
-          <div className="flex min-w-[190px] items-center gap-3 rounded-[10px] border border-[#d7e8e4] bg-[#f3faf8] px-3 py-2.5">
-            <div className="grid size-14 shrink-0 place-items-center rounded-full border-4 border-[#d5ece7] bg-white text-2xl font-semibold tabular-nums text-[#0f766e]">
+          <div data-tone={journalView ? assessment.verdict_tone : undefined} className={journalView ? styles.score : "flex min-w-[190px] items-center gap-3 rounded-[10px] border border-[#d7e8e4] bg-[#f3faf8] px-3 py-2.5"}>
+            <div className={journalView ? `${journal.mono} ${styles.scoreNumber}` : "grid size-14 shrink-0 place-items-center rounded-full border-4 border-[#d5ece7] bg-white text-2xl font-semibold tabular-nums text-[#0f766e]"}>
               {assessment.scores.overall}
             </div>
             <div className="min-w-0 flex-1">
@@ -93,7 +103,7 @@ function AssessmentContent({ assessment, mode }: { assessment: StockAssessment; 
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       <ProductDetails title="Teilbewertungen & Kennzahlen">
       <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-4">
@@ -111,7 +121,7 @@ function AssessmentContent({ assessment, mode }: { assessment: StockAssessment; 
       <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-5">
         <PriceMetric percent={assessment.metrics.change_pct} price={assessment.metrics.last_close} />
         <Metric label="ATR" value={pct(assessment.metrics.atr_pct)} detail={atrRegime(assessment.metrics.atr_pct)} />
-        <Metric label="RS-Rating" value={numberOrDash(assessment.metrics.rs_rating)} detail="Bewertungszahl" />
+        <Metric label="RS-Rating" value={numberOrDash(assessment.metrics.rs_rating)} detail={assessment.data_quality?.rs?.source === "computed" ? "Eigene Berechnung" : assessment.data_quality?.rs?.source === "csv_latest" ? "Fred" : "Bewertungszahl"} />
         <Metric label="Beta" value={numberOrDash(assessment.metrics.beta)} detail={betaRegime(assessment.metrics.beta)} />
         {assessment.earnings && (
           <Metric
@@ -217,7 +227,7 @@ function ComponentBreakdown({ title, detail, assessment }: { title: string; deta
   return (
     <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.045)]">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-[#172033]">{title}</h3>
+        <h3 className="text-base font-semibold text-[#172033]"><GlossaryLabel text={title} /></h3>
         <StatusChip tone={detail.status === "available" ? toneForScore(detail.score ?? 0) : "neutral"}>
           {typeof detail.score === "number" ? `${Math.round(detail.score)}/100` : statusLabel(detail.status)}
         </StatusChip>
@@ -227,7 +237,7 @@ function ComponentBreakdown({ title, detail, assessment }: { title: string; deta
         {components.map(([key, component]) => (
           <div key={key} className="rounded-xl border border-[#e3e8ef] bg-[#f9fbfd] p-3 text-sm">
             <div className="mb-2 flex items-start justify-between gap-3">
-              <div className="min-w-0 font-semibold text-[#172033]">{assessmentCriterionLabel(key)}</div>
+              <div className="min-w-0 font-semibold text-[#172033]"><GlossaryLabel text={assessmentCriterionLabel(key)} explanation={assessmentCriteria[key]?.note} /></div>
               <span className="shrink-0 rounded-md bg-white px-2 py-1 font-semibold tabular-nums text-[#172033]">{typeof component.score === "number" ? component.score.toFixed(1) : "–"}<span className="ml-1 text-[10px] font-normal text-[#687386]">/100</span></span>
             </div>
             <div>
@@ -253,7 +263,7 @@ function K9Detail({ detail }: { detail: AssessmentV2Detail }) {
         <div key={String(quarter.period)} className="mb-3 border-b border-[#e3e8ef] pb-3 last:mb-0 last:border-0 last:pb-0">
           <div className="mb-2 font-semibold text-[#172033]">{String(quarter.period)}</div>
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {[["EPS YoY", signedPercent(quarter.eps_growth_yoy_pct)], ["Umsatz YoY", signedPercent(quarter.revenue_growth_yoy_pct)], ["Divergenz", signedPp(quarter.divergence_pp)]].map(([label, value]) => <div key={label} className="rounded-lg bg-[#f6f8fb] p-2"><dt className="text-[11px] text-[#687386]">{label}</dt><dd className="mt-1 font-semibold tabular-nums text-[#172033]">{value}</dd></div>)}
+            {[["EPS YoY", signedPercent(quarter.eps_growth_yoy_pct)], ["Umsatz YoY", signedPercent(quarter.revenue_growth_yoy_pct)], ["Divergenz", signedPp(quarter.divergence_pp)]].map(([label, value]) => <div key={label} className="rounded-lg bg-[#f6f8fb] p-2"><dt className="text-[11px] text-[#687386]"><GlossaryLabel text={label} /></dt><dd className="mt-1 font-semibold tabular-nums text-[#172033]">{value}</dd></div>)}
           </dl>
         </div>
       ))}
@@ -267,7 +277,7 @@ function EligibilityCard({ eligibility }: { eligibility?: Record<string, unknown
   return (
     <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4">
       <h3 className="mb-2 text-base font-semibold text-[#172033]">Eligibility</h3>
-      {Object.entries(rules).map(([key, rule]) => <div key={key} className="flex items-center justify-between gap-3 py-1 text-sm"><span>{assessmentDisplayText(rule.label ?? "")}</span><span className={rule.passed ? "text-emerald-700" : "text-rose-700"}>{rule.available ? rule.passed ? "✓" : "✕" : "–"} {assessmentDisplayText(rule.detail ?? "")}</span></div>)}
+      {Object.entries(rules).map(([key, rule]) => <div key={key} className="flex items-center justify-between gap-3 py-1 text-sm"><span><GlossaryLabel text={assessmentDisplayText(rule.label ?? "")} /></span><span className={rule.passed ? "text-emerald-700" : "text-rose-700"}>{rule.available ? rule.passed ? "✓" : "✕" : "–"} <GlossaryLabel text={assessmentDisplayText(rule.detail ?? "")} /></span></div>)}
     </div>
   );
 }
@@ -278,8 +288,8 @@ function SetupCard({ setup }: { setup?: Record<string, unknown> }) {
     <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4">
       <h3 className="mb-2 text-base font-semibold text-[#172033]">Setup / Kontext</h3>
       <p className="mb-3 text-sm font-medium text-[#4b5565]">{setup?.overextended ? "⚠ Überdehnt" : "Keine MA-Überdehnung"}</p>
-      <dl className="grid gap-2 sm:grid-cols-3">{[["Test 21 EMA", yesNo(setup?.test_21_ema)], ["Test 50 SMA", yesNo(setup?.test_50_sma)], ["Natural Reaction", yesNo(setup?.natural_reaction)]].map(([label, value]) => <div key={label} className="rounded-lg bg-[#f6f8fb] p-3"><dt className="text-xs text-[#687386]">{label}</dt><dd className="mt-1 text-sm font-semibold text-[#172033]">{value}</dd></div>)}</dl>
-      <dl className="mt-3 grid grid-cols-2 gap-2">{Object.entries(distances).map(([label, item]) => <div key={label} className="rounded-lg border border-[#e3e8ef] p-3"><dt className="text-xs text-[#687386]">Abstand {label}</dt><dd className="mt-1 font-semibold tabular-nums text-[#172033]">{signedPercent(item.distance_pct)}</dd><dd className="mt-1 text-[11px] text-[#687386]">Limit ±{item.threshold_pct ?? "–"}%</dd></div>)}</dl>
+      <dl className="grid gap-2 sm:grid-cols-3">{[["Test 21 EMA", yesNo(setup?.test_21_ema)], ["Test 50 SMA", yesNo(setup?.test_50_sma)], ["Natural Reaction", yesNo(setup?.natural_reaction)]].map(([label, value]) => <div key={label} className="rounded-lg bg-[#f6f8fb] p-3"><dt className="text-xs text-[#687386]"><GlossaryLabel text={label} /></dt><dd className="mt-1 text-sm font-semibold text-[#172033]">{value}</dd></div>)}</dl>
+      <dl className="mt-3 grid grid-cols-2 gap-2">{Object.entries(distances).map(([label, item]) => <div key={label} className="rounded-lg border border-[#e3e8ef] p-3"><dt className="text-xs text-[#687386]">Abstand <GlossaryLabel text={label} /></dt><dd className="mt-1 font-semibold tabular-nums text-[#172033]">{signedPercent(item.distance_pct)}</dd><dd className="mt-1 text-[11px] text-[#687386]">Limit ±{item.threshold_pct ?? "–"}%</dd></div>)}</dl>
     </div>
   );
 }
@@ -316,13 +326,13 @@ function ScoreCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#687386]">
           <Gauge className="size-3.5 text-[#2563eb]" />
-          {label}
+          <GlossaryLabel text={label} />
         </div>
         <StatusChip tone={tone}>{toneLabel(tone)}</StatusChip>
       </div>
       <div className="mt-2 text-2xl font-semibold leading-none tabular-nums text-[#172033]">{Math.round(value)}</div>
       <ScoreBar value={value} tone={tone} />
-      <div className="mt-1.5 text-[11px] leading-4 text-[#687386]">{assessmentDisplayText(detail)}</div>
+      <div className="mt-1.5 text-[11px] leading-4 text-[#687386]"><GlossaryLabel text={assessmentDisplayText(detail)} /></div>
     </div>
   );
 }
@@ -332,10 +342,10 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
     <div className="rounded-[10px] border border-[#e3e8ef] bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#687386]">
         <TrendingUp className="size-3.5" />
-        {label}
+        <GlossaryLabel text={label} />
       </div>
       <div className="mt-1.5 text-lg font-semibold leading-none tabular-nums text-[#172033]">{value}</div>
-      <div className="mt-1 text-[11px] leading-4 text-[#687386]">{assessmentDisplayText(detail)}</div>
+      <div className="mt-1 text-[11px] leading-4 text-[#687386]"><GlossaryLabel text={assessmentDisplayText(detail)} /></div>
     </div>
   );
 }
@@ -393,7 +403,7 @@ function CheckGroup({ title, checks }: { title: string; checks: StockAssessmentC
   const visibleChecks = title === "Fundamental" ? checks.filter((check) => check.label !== "Fundamental-Datenquelle") : checks;
   return (
     <div className="rounded-[10px] border border-[#e3e8ef] bg-[#f9fbfd] p-3">
-      <div className="mb-2 text-sm font-semibold text-[#172033]">{title}</div>
+      <div className="mb-2 text-sm font-semibold text-[#172033]"><GlossaryLabel text={title} /></div>
       {visibleChecks.length === 0 ? (
         <div className="text-sm text-[#687386]">Noch keine Regeln.</div>
       ) : (
@@ -406,7 +416,7 @@ function CheckGroup({ title, checks }: { title: string; checks: StockAssessmentC
                 <XCircle className="mt-0.5 size-4 shrink-0 text-[#c2413b]" />
               )}
               <div>
-                <div className={check.passed ? "font-medium text-[#138a57]" : "font-medium text-[#c2413b]"}>{assessmentDisplayText(check.label)}</div>
+                <div className={check.passed ? "font-medium text-[#138a57]" : "font-medium text-[#c2413b]"}><GlossaryLabel text={assessmentDisplayText(check.label)} explanation={check.detail} /></div>
                 <div className="mt-2"><MetricDetail text={check.detail} /></div>
               </div>
             </div>
@@ -421,10 +431,10 @@ function SignalGroup({ title, tone, signals }: { title: string; tone: Tone; sign
   const Icon = tone === "good" ? CheckCircle2 : tone === "bad" ? AlertTriangle : Gauge;
   const style = tone === "good" ? "border-[#cfe7dc] bg-[#f4faf7] text-[#138a57]" : tone === "bad" ? "border-[#f0cfca] bg-[#fff6f4] text-[#c2413b]" : "border-[#dce3ed] bg-[#f6f8fb] text-[#526174]";
   return <section className="min-w-0" aria-label={title}>
-    <div className="mb-3 flex items-center justify-between gap-2"><h4 className="text-sm font-semibold text-[#172033]">{title}</h4><StatusChip tone={tone}>{signals.length}</StatusChip></div>
+    <div className="mb-3 flex items-center justify-between gap-2"><h4 className="text-sm font-semibold text-[#172033]"><GlossaryLabel text={title} /></h4><StatusChip tone={tone}>{signals.length}</StatusChip></div>
     {signals.length === 0 ? <p className="rounded-xl border border-dashed border-[#e3e8ef] p-4 text-xs leading-5 text-[#687386]">Keine Signale in dieser Kategorie.</p> :
       <ul className="space-y-3">{signals.map(signal => <li key={signal.key ?? `${signal.category}-${signal.label}`} className={`rounded-xl border p-4 ${style}`}>
-        <div className="flex items-start gap-2.5"><Icon className="mt-0.5 size-4 shrink-0" /><h5 className="min-w-0 text-sm font-semibold leading-6 text-[#172033]">{assessmentDisplayText(signal.label)}</h5></div>
+        <div className="flex items-start gap-2.5"><Icon className="mt-0.5 size-4 shrink-0" /><h5 className="min-w-0 text-sm font-semibold leading-6 text-[#172033]"><GlossaryLabel text={assessmentDisplayText(signal.label)} explanation={signal.detail} /></h5></div>
         {signal.detail && <div className="mt-3 border-t border-current/10 pt-3"><MetricDetail text={signal.detail} /></div>}
       </li>)}</ul>}
   </section>;

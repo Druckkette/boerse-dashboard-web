@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.repositories import refresh_work
 from app.data_sources.provider_usage import usage_today
 from app.data_sources.sec_companyfacts_cache import bulk_status
+from app.services.source_status import source_status
 from app.services.report_missing_export import missing_report_csv
 
 
@@ -21,8 +22,8 @@ router = APIRouter()
 
 
 @router.get("", response_model=JobListResponse)
-def list_job_runs(limit: int = Query(default=50, ge=1, le=200)) -> JobListResponse:
-    return JobListResponse(jobs=list_jobs(limit=limit))
+def list_job_runs(limit: int = Query(default=50, ge=1, le=200), personal: bool = False) -> JobListResponse:
+    return JobListResponse(jobs=list_jobs(limit=limit, personal=personal))
 
 
 class ReportWorkGroup(BaseModel):
@@ -50,6 +51,17 @@ class ReportWorkStatus(BaseModel):
     active: list[ReportWorkActive]
     provider_usage: dict[str, int] = {}
     sec_bulk_cache: dict = {}
+    sources: dict = {}
+
+
+@router.get("/quality")
+def quality_overview(response: Response):
+    from app.services.quality_view import view
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return view()
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Prüfstatus derzeit nicht verfügbar.") from exc
 
 
 @router.get("/report-work", response_model=ReportWorkStatus)
@@ -58,7 +70,7 @@ def report_work_status() -> ReportWorkStatus:
         return ReportWorkStatus.model_validate({**refresh_work.summary(),
                                                  "generated_at": datetime.now(UTC),
                                                  "provider_usage": usage_today(),
-                                                 "sec_bulk_cache": bulk_status()})
+                                                 "sources": source_status(), "sec_bulk_cache": bulk_status()})
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Berichtswarteschlange nicht erreichbar. Migration und Datenbank pruefen.") from exc
 

@@ -35,7 +35,10 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     task_default_queue="default",
     task_routes={
+        "review_sip": {"queue": report_queue},
+        "prioritize_alpha": {"queue": report_queue},
         "refresh_report_data": {"queue": report_queue},
+        "refresh_sec13f_due": {"queue": report_queue},
         "reclassify_report_history": {"queue": report_queue},
         "refresh_sec_companyfacts_bulk": {"queue": report_queue},
         "position_atr_monitor": {"queue": "monitor"},
@@ -47,6 +50,7 @@ celery_app.conf.update(
         "archive_portfolio_prices": {"queue": "interactive"},
     },
     imports=(
+        "app.workers.tasks.reconcile_jobs",
         "app.workers.tasks.scan_chart_patterns",
         "app.workers.tasks.check_workspace_alerts",
         "app.workers.tasks.refresh_report_data",

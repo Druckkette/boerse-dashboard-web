@@ -23,3 +23,11 @@ test("normalization preserves proportions, zero weights and the saved configurat
   assert.deepEqual(result.technical, { a: 0, b: 0 });
   assert.equal(source.overall.technical, 60);
 });
+
+test("only the admin form can submit an RS source, even with a stale personal draft", () => {
+  const saved = { risk_per_position_pct: 1, rs_rating_source: "csv_latest", data_jobs_enabled: true };
+  const draft = { risk_per_position_pct: 2, rs_rating_source: "computed", data_jobs_enabled: false };
+  assert.deepEqual(settingsChanges(saved, draft), { risk_per_position_pct: 2 });
+  assert.deepEqual(settingsChanges(saved, draft, "admin"), { rs_rating_source: "computed", data_jobs_enabled: false });
+  assert.equal("rs_rating_source" in settingsChanges(saved, draft, "legacy"), false);
+});

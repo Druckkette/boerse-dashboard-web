@@ -40,7 +40,12 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) {
     await expect(quoteCard).toContainText("Abruf 16:05 Uhr");
     await expect(quoteCard).toContainText("Rally unter Druck");
     await expect(quoteCard).not.toContainText("7.000,00");
-    const portfolio = page.locator("section").filter({ has: page.getByRole("heading", { name: "Mein Depot", exact: true }) });
+    const nav = page.getByRole("navigation", { name: "Bereiche der Übersicht" });
+    if (mode === "product") {
+      expect(calls.includes("/api/v1/workspace")).toBeFalsy();
+      await nav.getByRole("link", { name: "Depotdetails" }).click();
+    }
+    const portfolio = page.locator("section").filter({ has: page.getByRole("heading", { name: mode === "product" ? "Depotdetails" : "Mein Depot", exact: true }) });
     const earnings = page.locator("section").filter({ has: page.getByRole("heading", { name: "Anstehende Earnings", exact: true }) });
     const changes = page.locator("section").filter({ has: page.getByRole("heading", { name: "Was hat sich verändert?", exact: true }) });
     await expect(portfolio).toContainText("Tranche 50 %");
@@ -48,6 +53,7 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) {
     await expect(portfolio).toContainText("Aktualität prüfen");
     await expect(portfolio).not.toContainText("Earnings");
     await expect(page.getByText("Aufgaben & Veränderungen", { exact: true })).toHaveCount(0);
+    if (mode === "product") await page.getByRole("link", { name: /Nächste Quartalszahlen/ }).click();
     await expect(earnings).toContainText("AppLovin");
     await expect(earnings).not.toContainText("WATCH0");
     await earnings.getByLabel("Watchlist einbeziehen").check();
@@ -55,11 +61,13 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) {
     await expect(earnings).toContainText("Veröffentlichungszeit unbekannt");
     await earnings.getByLabel("Earnings-Zeitraum").selectOption("30");
     await expect(earnings).toContainText("LATER");
+    if (mode === "product") await nav.getByRole("link", { name: /Signale/ }).click();
     await changes.getByRole("button", { name: "Alle 9 Veränderungen anzeigen" }).click();
     await expect(changes).toContainText("CHANGE8");
     await changes.getByRole("button", { name: "Watchlist", exact: true }).click();
     await expect(changes).toContainText("CHANGE8");
     await expect(changes).not.toContainText("CHANGE0");
+    if (mode === "product") await nav.getByRole("link", { name: "Watchlist" }).click();
     const watch = page.locator("section").filter({ has: page.getByRole("heading", { name: "Meine Watchlist", exact: true }) });
     await watch.getByRole("button", { name: "Alle 12 Aktien anzeigen" }).click();
     await expect(watch).toContainText("WATCH11");
@@ -73,3 +81,84 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) {
     await context.close();
   });
 }
+
+test("quick start and stock selection require explicit watchlist confirmation", async ({ page }) => {
+  const url = "http://127.0.0.1:18300/";
+  await page.context().setHTTPCredentials({ username: "owner", password: "test-only-private-password" });
+  await page.setViewportSize({ width: 320, height: 800 });
+  const writes: string[] = [];
+  const workspace = { source: "database", recent_tickers: [], watchlist: [] as string[] };
+  await page.route("**/api/v1/home", route => route.fulfill({ json: {
+    market: { indices: [] }, errors: [], portfolio: { positions_count: 0 }, watchlist: [], changes: [], review_positions_count: 0,
+  } }));
+  await page.route("**/api/v1/portfolio/snapshot", route => route.fulfill({ json: {
+    positions: [], kpis: [], data_quality_status: "trusted", currency: "EUR", total_value: 0,
+  } }));
+  await page.route("**/api/v1/workspace**", route => {
+    const method = route.request().method();
+    if (method !== "GET") {
+      writes.push(method);
+      workspace.watchlist = method === "POST" ? [route.request().postDataJSON().ticker] : [];
+    }
+    return route.fulfill({ json: workspace });
+  });
+  await page.route("**/api/v1/stocks/search?**", route => route.fulfill({ json: {
+    rows: [{ ticker: "AAPL", name: "Apple Inc." }, { ticker: "APLE", name: "Apple Hospitality" }],
+  } }));
+  await page.goto(url + "#watchlist");
+  await page.getByRole("button", { name: "Schnellstart öffnen" }).click();
+  await expect(page.getByRole("dialog").getByText("Depot einrichten")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const input = page.getByRole("combobox", { name: "Aktie zur Watchlist hinzufügen" });
+  await input.fill("Apple");
+  await input.press("Enter");
+  await expect(page.getByRole("strong").filter({ hasText: "AAPL" })).toBeVisible();
+  expect(writes).toEqual([]);
+  await page.getByRole("button", { name: "Hinzufügen", exact: true }).click();
+  await page.getByRole("button", { name: "AAPL aus Watchlist entfernen" }).click();
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  expect(writes).toEqual(["POST"]);
+  await page.getByRole("button", { name: "AAPL aus Watchlist entfernen" }).click();
+  await page.getByRole("button", { name: "AAPL entfernen" }).click();
+  await expect(page.getByText("AAPL entfernt.")).toBeVisible();
+  expect(writes).toEqual(["POST", "DELETE"]);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("combobox", { name: "Aktie global suchen" });
+  await expect(search).toBeFocused();
+  await search.fill("Apple");
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await search.press("ArrowUp");
+  await expect(page.getByRole("option", { selected: true })).toContainText("APLE");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/stocks\/APLE$/);
+});
+
+test("index history gaps remain distinct from zero and changing the range reloads the chart", async ({ page }) => {
+  await page.context().setHTTPCredentials({ username: "owner", password: "test-only-private-password" });
+  await page.route("**/api/v1/home", route => route.fulfill({ json: {
+    market: { indices: [] }, errors: [], portfolio: { positions_count: 1 }, watchlist: [], changes: [], review_positions_count: 0,
+  } }));
+  await page.route("**/api/v1/portfolio/snapshot", route => route.fulfill({ json: {
+    positions: [{ticker: "TEST"}], kpis: [], data_quality_status: "trusted", currency: "EUR", total_value: 150,
+  } }));
+  await page.route("**/api/v1/portfolio/curve?**", route => route.fulfill({ json: {
+    data_status: "limited", points: [
+      { date: "2026-10-01", depot_value: 0 },
+      { date: "2026-10-02", depot_value: 80, valuation_complete: false },
+      { date: "2026-10-03", depot_value: 100 },
+      { date: "2026-10-04", depot_value: 150 },
+    ],
+  } }));
+  await page.goto("http://127.0.0.1:18300/");
+  const chart = page.getByRole("slider", { name: "Depotwert nach Datum" });
+  await chart.press("Home");
+  await expect(chart).toHaveAttribute("aria-valuetext", /0,00 EUR/);
+  await chart.press("ArrowRight");
+  await expect(chart).toHaveAttribute("aria-valuetext", /Wert fehlt/);
+  await expect(chart.locator("path")).toHaveCount(1);
+  await expect(chart.locator("path")).toHaveAttribute("d", /M.*M/);
+  const request = page.waitForRequest("**/api/v1/portfolio/curve?days=30");
+  await page.getByRole("button", { name: "30 Tage", exact: true }).click();
+  await request;
+  await expect(page.getByRole("button", { name: "30 Tage", exact: true })).toHaveAttribute("aria-pressed", "true");
+});

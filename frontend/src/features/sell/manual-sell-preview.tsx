@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useBetaMode } from "@/components/beta-mode-provider";
 import { useMutation } from "@tanstack/react-query";
@@ -43,9 +45,9 @@ export function ManualSellPreview() {
 
 function FeatureList({ title, features }: { title: string; features: SellRuleFeature[] }) {
   return <div className="rounded-[9px] border border-[#e3e8ef] p-3">
-    <h3 className="text-sm font-semibold text-[#172033]">{title}</h3>
+    <h3 aria-label={title} className="text-sm font-semibold text-[#172033]"><GlossaryLabel text={title} /></h3>
     <ul className="mt-2 space-y-2">{features.map((feature) => <li key={feature.id} className="text-xs text-[#687386]">
-      <div className="font-medium text-[#172033]">{feature.label} · {feature.active ? "Aktiv" : "Nicht aktiv"}</div>
+      <div className="font-medium text-[#172033]"><GlossaryLabel text={feature.label} explanation={feature.detail} /> · {feature.active ? "Aktiv" : "Nicht aktiv"}</div>
       <div>{feature.value}{feature.threshold ? ` · Schwelle: ${feature.threshold}` : ""}</div>
       <div>{feature.detail}</div>
     </li>)}</ul>

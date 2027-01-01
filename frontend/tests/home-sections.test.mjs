@@ -27,6 +27,9 @@ registerHooks({
     return nextResolve(specifier === "next/link" ? "next/link.js" : specifier, context);
   },
   load(url, context, nextLoad) {
+    if (url.startsWith(pathToFileURL(srcRoot).href) && url.endsWith(".module.css")) {
+      return { format: "module", shortCircuit: true, source: "export default new Proxy({}, { get: (_, key) => key });" };
+    }
     if (url.startsWith(pathToFileURL(srcRoot).href) && /\.tsx?$/.test(url)) {
       return { format: "module", shortCircuit: true, source: ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), {
         compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }

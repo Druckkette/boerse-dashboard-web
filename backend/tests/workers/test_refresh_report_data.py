@@ -101,3 +101,44 @@ def test_successful_statement_checks_run_before_freshness_expires(monkeypatch):
     monkeypatch.setattr(report_task.refresh_work, 'finish', lambda item, **kwargs: finished.append(kwargs))
     report_task._run_item(item, 'report-job', {'completed': 0, 'failed': 0, 'waiting_source': 0, 'changed': 0})
     assert finished[0]['delay'].days == 13
+
+
+def test_sec13f_dispatch_claims_only_due_sec_work_without_hour_restriction(monkeypatch):
+    from app.workers.scheduler import get_beat_schedule
+    claims = []
+    queued = []
+    monkeypatch.setattr(report_task.refresh_work, "enqueue", lambda items: queued.extend(items))
+    monkeypatch.setattr(report_task.refresh_work, "claim", lambda **kwargs: claims.append(kwargs))
+    result = report_task.refresh_sec13f_due()
+    assert queued[0].data_group == "sec13f"
+    assert claims == [{"allow_sec": True, "data_group": "sec13f"}]
+    assert result["processed"] == 0
+    assert get_beat_schedule()["sec13f-work-dispatch"]["schedule"] == 300.0
+
+
+def test_sec13f_success_uses_current_cadence(monkeypatch):
+    from datetime import timedelta
+    from app.services import sec13f
+    finished = []
+    monkeypatch.setattr(sec13f, "refresh_institutional_13f_from_sec", lambda *a: {"ok": True, "records_written": 0})
+    monkeypatch.setattr(report_task, "refresh_interval", lambda: timedelta(hours=1))
+    monkeypatch.setattr(report_task.refresh_work, "finish", lambda item, **kwargs: finished.append(kwargs))
+    report_task._run_item({"data_group": "sec13f", "attempts": 1}, "report-job",
+                          {"completed": 0, "failed": 0, "waiting_source": 0})
+    assert finished[0]["status"] == "current"
+    assert finished[0]["delay"] == timedelta(hours=1)
+
+
+def test_sec13f_error_does_not_inherit_week_long_statement_backoff(monkeypatch):
+    from datetime import timedelta
+    from app.services import sec13f
+    finished = []
+    def fail(*args):
+        raise ValueError("Bad source record")
+    monkeypatch.setattr(sec13f, "refresh_institutional_13f_from_sec", fail)
+    monkeypatch.setattr(report_task, "refresh_interval", lambda: timedelta(hours=1))
+    monkeypatch.setattr(report_task.refresh_work, "finish", lambda item, **kwargs: finished.append(kwargs))
+    report_task._run_item({"data_group": "sec13f", "attempts": 30}, "report-job",
+                          {"completed": 0, "failed": 0, "waiting_source": 0})
+    assert finished[0]["status"] == "error"
+    assert finished[0]["delay"] == timedelta(hours=1)

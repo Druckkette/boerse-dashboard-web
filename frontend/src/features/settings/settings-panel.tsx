@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel, GlossaryField } from "@/components/ui/explanation";
+
 
 import { useProductUi, useUiDraft } from "@/components/ui/ui-mode-provider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,6 +24,8 @@ import { AssessmentCriterionNote } from "@/features/stocks/assessment-criterion-
 import { SellRuleSetupEditor } from "@/features/sell/sell-rule-setup-editor";
 import { PositionSellSettings } from "@/features/sell/sell-setup-panel";
 import { qualityLabel } from "@/lib/format";
+import { AlpacaSettingsPanel } from "./alpaca-settings-panel";
+import { AlphaSettingsPanel } from "./alpha-settings-panel";
 import { MarketauxSettingsPanel } from "./marketaux-settings-panel";
 import { NotificationDeliveryPanel, NotificationSettingsPanel } from "./notification-settings-panel";
 import { defaultNotificationPreferences } from "./notification-preferences";
@@ -75,7 +79,7 @@ const fallbackSettings: AppSettings = {
   notification_preferences: defaultNotificationPreferences(),
   rs_rating_source: "computed",
   data_jobs_enabled: true,
-  market_ampel_logic: "current",
+  market_ampel_logic: "ibd",
   assessment_score_weights: defaultAssessmentScoreWeights,
   sell_rule_setup: {},
 };
@@ -149,7 +153,10 @@ const monitorReferenceDescriptions: Record<
     "Misst ausschließlich den Rückgang gegenüber dem vorherigen Handelstagesschluss.",
 };
 
-export function SettingsPanel() {
+import {useMember} from "@/components/member";
+import type {SettingId} from "./settings-menu";
+export function SettingsPanel({central=false, section, showWeights=false}:{central?:boolean; section?:SettingId; showWeights?:boolean}) {
+  const member=useMember();
   const product = useProductUi();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery({
@@ -158,25 +165,33 @@ export function SettingsPanel() {
   });
   const dataDiagnostics = useQuery({
     queryKey: ["settings-data-diagnostics"],
-    queryFn: api.dataDiagnostics,
+    queryFn: api.dataDiagnostics, enabled: central || !member,
     staleTime: 60_000,
   });
   const readiness = useQuery({
     queryKey: ["system-readiness"],
-    queryFn: api.readiness,
+    queryFn: api.readiness, enabled: central || !member,
     refetchInterval: 30_000,
     staleTime: 15_000,
   });
   const [local, setLocal] = useState<AppSettings | null>(null);
   const [stockRulesDirty, setStockRulesDirty] = useState(false);
-  const [tab, setTab] = useState("investment");
+  const [legacyTab, setTab] = useState("investment");
+  const tab = central ? "system" : section ?? legacyTab;
   useEffect(() => {
-    const routeHash = () => { if (["#sell-strategy", "#notifications"].includes(window.location.hash)) setTab("alerts"); };
+    if(central || section) return;
+    const routeHash = () => {
+      if (["#sell-strategy", "#notifications"].includes(window.location.hash)) setTab("alerts");
+      if (window.location.hash === "#marktampel" && !stockRulesDirty) {
+        setTab("investment");
+        requestAnimationFrame(() => document.getElementById("marktampel")?.scrollIntoView());
+      }
+    };
     routeHash();
     window.addEventListener("hashchange", routeHash);
     return () => window.removeEventListener("hashchange", routeHash);
-  }, []);
-  const changes = data && local ? settingsChanges(data, local) : {};
+  }, [isLoading, stockRulesDirty, central, section]);
+  const changes = data && local ? settingsChanges(data, local, central ? "admin" : member ? "personal" : "legacy") : {};
   const changeCount = Object.keys(changes).length;
   const dirty = changeCount > 0;
   const settings = local ?? data ?? fallbackSettings;
@@ -294,18 +309,20 @@ export function SettingsPanel() {
 
   return (
     <div className="space-y-4 text-[#172033]">
-      {data?.calculation_refresh?.status === "required" && <p role="status" className="app-notice">Gewichte gespeichert. Bitte im Aktienranking neu berechnen. Ältere Bewertungen bleiben als solche gekennzeichnet.</p>}
-      {data?.calculation_refresh?.status === "queued" && <p role="status" className="app-notice">Gewichte gespeichert. Neuberechnung wurde eingereiht.</p>}
-      {product && <label className="block lg:hidden text-sm font-medium">Einstellungsbereich<select className="input-dark mt-1" value={tab} disabled={stockRulesDirty} onChange={event => setTab(event.target.value)}>{[["investment", "Investmentmodell"], ["risk", "Portfolio & Risiko"], ["alerts", "Überwachung & Alerts"], ["system", "Daten & System"]].map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
+      {tab === "investment" && data?.calculation_refresh?.status === "required" && <p role="status" className="app-notice">Gewichte gespeichert. Bitte im Aktienranking neu berechnen. Ältere Bewertungen bleiben als solche gekennzeichnet.</p>}
+      {tab === "investment" && data?.calculation_refresh?.status === "queued" && <p role="status" className="app-notice">Gewichte gespeichert. Neuberechnung wurde eingereiht.</p>}
+      {!central && !section && <>
+      {product && <label className="block lg:hidden text-sm font-medium">Einstellungsbereich<select className="input-dark mt-1" value={tab} disabled={stockRulesDirty} onChange={event => setTab(event.target.value)}>{[["investment", "Investmentmodell"], ["risk", "Portfolio & Risiko"], ["alerts", "Überwachung & Alerts"], ...(member?[]:[["system", "Daten & System"]])].map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
       <nav
         aria-label="Einstellungsbereiche"
+        data-journal-tabs
         className={`${product ? "hidden lg:flex" : "flex"} gap-1 overflow-x-auto rounded-[12px] border border-[#e3e8ef] bg-white p-1`}
       >
         {[
           ["investment", "Investmentmodell"],
           ["risk", "Portfolio & Risiko"],
           ["alerts", "Überwachung & Alerts"],
-          ["system", "Daten & System"],
+          ...(member?[]:[["system", "Daten & System"]]),
         ].map(([id, label]) => (
           <button
             key={id}
@@ -318,21 +335,21 @@ export function SettingsPanel() {
             {label}
           </button>
         ))}
-      </nav>
+      </nav></>}
       <fieldset
         disabled={mutation.isPending}
         className="min-w-0 space-y-4 disabled:opacity-70"
       >
         {tab === "investment" && (
-          <section aria-label="Investmentmodell" className="space-y-4">
+          <section id="marktampel" aria-label="Investmentmodell" className="space-y-4">
             {" "}
             <SettingCard
-              description="Wähle zwischen der unveränderten bisherigen Marktampel und einer IBD-näheren Variante. Die Variante gilt für alle Indizes; jeder Index wird unabhängig berechnet."
+              description="Die IBD-Logik ist der Standard für alle Indizes und zeigt zusätzlich den Powertrend. Die Auswahl gilt für dein Dashboard."
               title="Marktampel-Logik"
               value={
                 settings.market_ampel_logic === "ibd"
-                  ? "IBD Logik"
-                  : "Aktuelle Logik"
+                  ? "IBD-Logik"
+                  : "Buchlogik"
               }
             >
               <div className="space-y-3">
@@ -347,8 +364,8 @@ export function SettingsPanel() {
                       )
                     }
                   >
-                    <option value="current">Aktuelle Logik</option>
-                    <option value="ibd">IBD Logik</option>
+                    <option value="ibd">IBD-Logik (Standard)</option>
+                    <option value="current">Buchlogik</option>
                   </select>
                 </Field>
                 <details>
@@ -356,17 +373,7 @@ export function SettingsPanel() {
                     Details anzeigen
                   </summary>
                   <p className="mt-2 text-xs leading-5 text-[#687386]">
-                    IBD Logik startet die Beobachtung eines Rallyversuchs
-                    früher, erlaubt den Startschuss ab Rally Day 4 und trennt
-                    ein negiertes Startschuss-/FTD-Tief vom tieferen
-                    Bodenmarke. Der Powertrend wird als zusätzlicher
-                    Status berechnet und ersetzt die normale Aufwärtstrend-Phase
-                    nicht. Die Korrekturschwellen (8% oder unter 50-SMA bei 3%
-                    Rückgang bzw. drei Distributionstagen) sind eine eigene
-                    Näherung. Die +1%-Startschuss-Schwelle und die weitere
-                    Bestätigung bleiben deine Buchregeln; dies ist keine
-                    vollständige Nachbildung des IBD Market Pulse.
-                  </p>
+                    <GlossaryText text={"Bei der IBD-Logik bestätigt ein gültiger Startschuss den Aufwärtstrend direkt. Die strengere Trendprüfung und der Powertrend werden separat ausgewiesen. Die Regeln des Dashboards können von der redaktionellen Einschätzung von IBD abweichen."} /></p>
                 </details>
               </div>
             </SettingCard>{" "}
@@ -384,7 +391,7 @@ export function SettingsPanel() {
                     )
                     .join(" · ")}
                 </p>
-                <details id="assessment-weights" className="scroll-mt-28">
+                <details id="assessment-weights" open={showWeights} className="scroll-mt-28">
                   <summary className="cursor-pointer text-sm font-semibold text-[#0f766e]">
                     Gewichtung bearbeiten
                   </summary>
@@ -410,9 +417,8 @@ export function SettingsPanel() {
                     ))}
                     <div className="flex flex-col gap-2 border-t border-[#e3e8ef] pt-4 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-xs leading-5 text-[#687386]">
-                        Gespeicherte Änderungen wirken auf Detailbewertungen.
-                        Für Ranking und Screening anschließend den Job
-                        „Aktienbewertungen aktualisieren“ starten.
+                        Nach dem Speichern startet die Neuberechnung automatisch.
+                        Falls das nicht gelingt, kannst du sie im Aktienranking erneut starten.
                       </p>
                       <button
                         type="button"
@@ -440,7 +446,7 @@ export function SettingsPanel() {
             <SettingCard
               title="Risikomodell"
               description="Standardwerte für Positionsgröße und Depotrisiko. Der Positionsgrößenrechner übernimmt Risiko und Ziel-Risikobeitrag als Vorgaben."
-              value="Globale Vorgaben"
+              value="Meine Vorgaben"
             >
               <div className="grid gap-3 md:grid-cols-2">
                 <NumberField
@@ -493,13 +499,16 @@ export function SettingsPanel() {
             </SettingCard>
           </section>
         )}
-        {tab === "alerts" && (
-          <section aria-label="Überwachung & Alerts" className="space-y-4">
-            <div id="sell-strategy"><SettingCard title="Globale Verkaufsstrategie" description="Strategie, Grenzwerte und Baukasten gelten für alle Aktien, die den globalen Standard übernehmen. Hier über Änderungen speichern sichern; eigene Aktienregeln werden separat gespeichert." value="Standard">
+        {(tab === "alerts" || tab === "sell") && (
+          <section aria-label="Verkaufsregeln" className="space-y-4">
+            <div id="sell-strategy"><SettingCard title="Globale Verkaufsstrategie" description="Dieser Standard gilt für alle Aktien in deinem Depot ohne eigene Regeln. Einzelne Aktienregeln speicherst du separat." value="Standard">
               <SellRuleSetupEditor setup={settings.sell_rule_setup} onChange={(next) => update("sell_rule_setup", next)} />
             </SettingCard></div>
             <PositionSellSettings globalDraftDirty={"sell_rule_setup" in changes} onDirtyChange={setStockRulesDirty} />
-            {" "}
+          </section>
+        )}
+        {(tab === "alerts" || tab === "monitor") && (
+          <section aria-label="Positionsmonitor" className="space-y-4">
             <SettingCard
               description="Überwacht offene Positionen auf Kurs-, MA- und Bewertungsänderungen."
               title="Positionsmonitor"
@@ -609,12 +618,10 @@ export function SettingsPanel() {
                       }
                     />
                     <p className="rounded-[9px] border border-[#d8e1ea] bg-[#f6f8fb] px-3 py-2 text-xs leading-5 text-[#687386] md:col-span-2">
-                      Brüche und Rückeroberungen von 10-SMA, 21-EMA, 50-SMA und
-                      200-SMA werden mit dem Live-Kurs jede Minute geprüft. Die
-                      vollständige Aktienbewertung wird alle{" "}
+                      <GlossaryText text={" Brüche und Rückeroberungen von 10-SMA, 21-EMA, 50-SMA und 200-SMA werden mit dem Live-Kurs jede Minute geprüft. Die vollständige Aktienbewertung wird alle"} />{" "}
                       {settings.position_monitor_assessment_interval_minutes}{" "}
                       Minuten verglichen. Welche Anlässe eine Nachricht auslösen,
-                      stellst du unten getrennt ein.
+                      stellst du unter „Benachrichtigungen“ ein.
                     </p>
                     <p className="rounded border border-[#e3e8ef] bg-[#f9fbfd] px-3 py-2 text-xs leading-5 text-[#687386] md:col-span-2">
                       {
@@ -622,17 +629,17 @@ export function SettingsPanel() {
                           settings.position_monitor_reference
                         ]
                       }{" "}
-                      Alle Kurswerte und der ATR werden vor dem Vergleich auf
-                      USD normalisiert. Für jede Referenz gilt derselbe
-                      Prüfungsrhythmus von einer Minute. Wiederholungen,
-                      Eskalationen und Versandzeiten wählst du unten. Ein Alarm
-                      gilt erst nach bestätigter Zustellung als versendet. Ein
-                      neuer Überwachungstag beginnt um 07:30 Uhr deutscher Zeit.
-                    </p>
+                      <GlossaryText text={" Alle Kurswerte und der ATR werden vor dem Vergleich auf USD normalisiert. Für jede Referenz gilt derselbe Prüfungsrhythmus von einer Minute. Wiederholungen, Eskalationen und Versandzeiten wählst du unter „Benachrichtigungen“. Ein Alarm gilt erst nach bestätigter Zustellung als versendet. Ein neuer Überwachungstag beginnt um 07:30 Uhr deutscher Zeit. "} /></p>
                   </div>
                 </details>
               </div>
             </SettingCard>{" "}
+            {section && <a className="inline-block text-sm font-semibold text-teal-800" href="#notifications">Benachrichtigungen einstellen →</a>}
+          </section>
+        )}
+        {(tab === "alerts" || tab === "notifications") && (
+          <section aria-label="Benachrichtigungen" className="space-y-4">
+            {member && <a className="app-button" href="#app">App installieren und Web-Push einrichten →</a>}
             <div id="notifications"><NotificationSettingsPanel
               value={settings.notification_preferences ?? defaultNotificationPreferences()}
               onChange={next => update("notification_preferences", next)}
@@ -641,7 +648,7 @@ export function SettingsPanel() {
               description="Aktiviere den Versand und prüfe den hinterlegten Pushover-Zugang mit einer Testnachricht."
               title="Pushover"
               value={
-                settings.pushover_configured ? "konfiguriert" : "Secrets fehlen"
+                settings.pushover_configured ? "konfiguriert" : "Zugang fehlt"
               }
             >
               <div className="grid gap-3 md:grid-cols-2">
@@ -674,8 +681,8 @@ export function SettingsPanel() {
                 </button>
               </div>
               <p className="mt-3 text-xs text-[#687386]">
-                Zum Testen Pushover konfigurieren, aktivieren und Änderungen
-                speichern.
+                {section && <a className="font-semibold text-teal-800" href="#zugaenge">Pushover-Zugang einrichten → </a>}
+                Zum Testen Pushover aktivieren und Änderungen speichern.
               </p>
               {pushoverMutation.isSuccess && (
                 <p role="status" className="mt-3 text-sm text-[#0f766e]">
@@ -693,11 +700,11 @@ export function SettingsPanel() {
             <NotificationDeliveryPanel settingsDirty={dirty} />
           </section>
         )}
-        {tab === "system" && (
+        {tab === "system" && (central || !member) && (
           <section aria-label="Daten & System" className="space-y-4">
-            <MarketauxSettingsPanel />
+            {!central && <><AlpacaSettingsPanel /><MarketauxSettingsPanel /><AlphaSettingsPanel /></>}
             <SettingCard
-              title="System"
+              title="Systemstatus"
               description="Aktueller Zustand der geprüften Systemdienste."
               value={
                 readiness.data
@@ -738,18 +745,18 @@ export function SettingsPanel() {
                 ))}
               </div>
               <Link
-                href="/jobs#system-status"
+                href="/admin/jobs#system-status"
                 className="mt-3 inline-block text-sm font-semibold text-[#0f766e]"
               >
                 Systemdetails öffnen →
               </Link>
             </SettingCard>
             <SettingCard
-              description="Worker dürfen schwere Datenjobs starten; UI-Clicks bleiben davon getrennt."
+              description="Der Schalter steuert neue automatische Marktdaten- und Berichtsläufe. Laufende und manuelle Aufträge, persönliche Alarme und Depotarchive bleiben davon unabhängig."
               title="Datenjobs"
               value={settings.data_jobs_enabled ? "aktiv" : "aus"}
             >
-              <div className="grid gap-3 md:grid-cols-2">
+              <div>
                 <label className="flex items-center justify-between gap-3 rounded border border-[#e3e8ef] bg-[#f9fbfd] px-3 py-2 text-sm">
                   <span>Datenjobs aktiv</span>
                   <input
@@ -761,7 +768,15 @@ export function SettingsPanel() {
                     }
                   />
                 </label>
-                <Field label="RS Quelle">
+              </div>
+            </SettingCard>
+            {central && member?.is_admin && (
+              <SettingCard
+                title="RS-Quelle für alle Konten"
+                description="Nur die Administration kann die Quelle für Rankings, Aktienbewertungen und automatische Aufträge ändern."
+                value={settings.rs_rating_source === "computed" ? "Intern" : "Externe CSV"}
+              >
+                <Field label="Quelle der RS-Ratings">
                   <select
                     className="w-full rounded-[8px] border border-[#d8e1ea] bg-white px-3 py-2 text-sm text-[#172033] focus:outline-[#0f766e]"
                     value={settings.rs_rating_source}
@@ -773,21 +788,20 @@ export function SettingsPanel() {
                     }
                   >
                     <option value="computed">
-                      Intern aus Price-Cache berechnen
+                      Intern aus Kursdaten berechnen
                     </option>
                     <option value="csv_latest">
-                      Externe RS-Daten verwenden
+                      Externe CSV von Fred verwenden
                     </option>
                   </select>
                 </Field>
-                <p className="text-xs leading-5 text-[#687386] md:col-span-2">
-                  Externe RS-Daten stammen aus der Fred-GitHub-CSV. Die gewählte
-                  Quelle gilt für Worker, Rankings und Aktienbewertung. Bei der
-                  externen CSV wird deren eigenes Datenstand-Datum übernommen;
-                  eine veraltete Datei wird nicht als aktuell markiert.
+                <p className="mt-2 text-xs leading-5 text-[#687386]">
+                  Fehlt ein Rating in der CSV, verwendet das Dashboard für diese Aktie den geprüften internen Wert
+                  des letzten abgeschlossenen US-Handelstags. Bei der CSV gilt das Datum der Datei.
+                  Technische RS-Linien werden weiterhin aus Kursdaten berechnet.
                 </p>
-              </div>
-            </SettingCard>
+              </SettingCard>
+            )}
             <SettingCard
               title="Datenqualität"
               description={
@@ -819,19 +833,19 @@ export function SettingsPanel() {
                 </div>
               )}
               <Link
-                href="/jobs#data-quality"
+                href="/admin/jobs#data-quality"
                 className="mt-3 inline-block text-sm font-semibold text-[#0f766e]"
               >
                 Datenqualität öffnen →
               </Link>
             </SettingCard>
             <Link
-              href="/jobs#data-management"
+              href="/admin/jobs#data-management"
               className="inline-block text-sm font-semibold text-[#0f766e]"
             >
               Datenverwaltung und 13F-Mapping öffnen →
             </Link>
-            <SettingsWorkflowLinks />
+            {!central && <SettingsWorkflowLinks />}
           </section>
         )}
       </fieldset>
@@ -841,7 +855,7 @@ export function SettingsPanel() {
             {mutation.isPending
               ? "Wird gespeichert…"
               : dirty
-                ? `${changeCount} Änderungen`
+                ? (changeCount === 1 ? "1 Änderung" : `${changeCount} Änderungen`)
                 : stockRulesDirty
                   ? "Aktienregeln ungespeichert · oben speichern oder verwerfen"
                   : mutation.isSuccess
@@ -925,7 +939,7 @@ function ScoreWeightGroup({
               htmlFor={`weight-${group}-${key}`}
               className="mb-1 block text-[#687386]"
             >
-              {label}
+              <GlossaryLabel text={label} />
             </label>
             <div className="relative">
               <input
@@ -977,7 +991,7 @@ function SettingsWorkflowLinks() {
       <div className="flex flex-wrap gap-3">
         <SettingsWorkflowLink
           description="Erststart, Runtime-Secrets, Datenbank-Ziel, Datenjobs und Systemprüfung."
-          href="/setup"
+          href="/admin/setup"
           icon={<Rocket size={18} />}
           title="Setup öffnen"
         />
@@ -989,7 +1003,7 @@ function SettingsWorkflowLinks() {
         />
         <SettingsWorkflowLink
           description="Marktdaten initialisieren, Smart Refresh starten und Worker-Status prüfen."
-          href="/jobs"
+          href="/admin/jobs"
           icon={<DatabaseZap size={18} />}
           title="Jobs öffnen"
         />
@@ -1042,10 +1056,10 @@ function SettingCard({
     <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-5 shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
       <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
         <div>
-          <h2 className="text-base font-semibold">{title}</h2>
+          <h2 className="text-base font-semibold"><GlossaryLabel text={title} /></h2>
           <p className="mt-1 text-sm text-[#687386]">{description}</p>
         </div>
-        <StatusChip tone="neutral">{value}</StatusChip>
+        <div className="shrink-0"><StatusChip tone="neutral">{value}</StatusChip></div>
       </div>
       {children}
     </div>
@@ -1089,10 +1103,5 @@ function Field({
   label: string;
   children: React.ReactNode;
 }) {
-  return (
-    <label className="block text-sm">
-      <span className="mb-1 block text-[#687386]">{label}</span>
-      {children}
-    </label>
-  );
+  return <GlossaryField label={label} labelClassName="mb-1 block text-[#687386]">{children}</GlossaryField>;
 }

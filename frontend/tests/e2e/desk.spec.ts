@@ -1,3 +1,4 @@
+import { showDisplaySettings } from "./ui-preferences";
 import { test, expect } from "@playwright/test";
 test.use({
   baseURL: "http://127.0.0.1:18300",
@@ -278,12 +279,13 @@ test("calculator converts EUR equity and refuses a missing FX rate instead of si
 });
 
 test("chart levels and log preferences persist and exports include a rendered chart", async ({
-  page,
+  page, request,
 }) => {
+  await request.post("http://127.0.0.1:18380/__fixture/chart-reset");
   await page.addInitScript(() => {
     Object.defineProperty(crypto, "randomUUID", { configurable: true, value: undefined });
   });
-  await page.goto("/stocks/NVDA?tab=chart");
+  await page.goto("/chart-analysis/IBKR");
   await expect(page.locator("[data-chart-surface]")).toBeVisible();
   await page
     .getByText("Chartwerkzeuge · Marken, Vorlagen & Export", { exact: true })
@@ -356,10 +358,13 @@ test("performance keeps cashflow result, annual personal return and benchmark di
       json: {
         currency: "EUR",
         start: "2026-01-02",
-        end: "2026-10-21",
+        end: "2026-10-22",
+        valuation_start: "2026-01-02",
+        valuation_end: "2026-10-21",
         twr_pct: 5,
         mwr_annual_pct: 8,
-        max_drawdown_pct: -12,
+        max_drawdown_pct: null,
+        observed_drawdown_pct: -12,
         period_result: 500,
         external_flow: 1000,
         benchmark,
@@ -367,8 +372,8 @@ test("performance keeps cashflow result, annual personal return and benchmark di
         benchmark_note: "Kursrendite in EUR",
         note: "Cashflows am Tagesende",
         covered_points: 2,
-        total_points: 2,
-        complete: true,
+        total_points: 3,
+        complete: false,
         points: [
           {
             date: "2026-01-02",
@@ -382,6 +387,12 @@ test("performance keeps cashflow result, annual personal return and benchmark di
             benchmark_index: 104,
             depot_value: 11500,
           },
+          {
+            date: "2026-10-22",
+            portfolio_index: null,
+            depot_value: null,
+            missing_instruments: ["TEST"],
+          },
         ],
       },
     });
@@ -393,6 +404,30 @@ test("performance keeps cashflow result, annual personal return and benchmark di
   await expect(
     page.getByText("Persönliche Rendite (XIRR, jährlich)", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByText("Größter beobachteter Rückgang", { exact: true })).toBeVisible();
+  const fields = [
+    "Depot", "Ab Datum", "Vergleichsmaßstab", "Zeitraum, Basiswährung und Datenabdeckung",
+    "Zeitgewichtete Rendite (TWR)", "Persönliche Rendite (XIRR, jährlich)",
+    "Größter beobachteter Rückgang", "Ergebnis nach externen Cashflows",
+    "Einzahlungen minus Auszahlungen", "SPY · Kursrendite",
+  ];
+  for (const field of fields) {
+    const help = page.getByRole("button", { name: field.includes(" ") ? `Erklärung zu ${field}` : field, exact: true });
+    await expect(help).toHaveAttribute("aria-expanded", "false");
+    await help.click();
+    await expect(page.getByRole("tooltip")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(help).toHaveAttribute("aria-expanded", "false");
+  }
+  const xirrHelp = page.getByRole("button", { name: "Erklärung zu Persönliche Rendite (XIRR, jährlich)", exact: true });
+  await xirrHelp.click();
+  await expect(page.getByRole("tooltip")).toContainText("auf ein Jahr hochgerechnet");
+  await page.getByRole("button", { name: "Erklärung zu Größter beobachteter Rückgang", exact: true }).click();
+  await expect(xirrHelp).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("tooltip")).toContainText("In den Kurslücken");
+  await expect(page.getByText(/Letzter bewertbarer Depotstand am 21\.10\.2026\./)).toBeVisible();
+  await page.getByText("Lücken der Depotkurve anzeigen", { exact: true }).click();
+  await expect(page.getByText("22.10.2026 · 1 Tag · TEST", { exact: true })).toBeVisible();
   await page
     .getByLabel("Vergleichsmaßstab", { exact: true })
     .selectOption("QQQ");
@@ -456,6 +491,7 @@ test(`previous research tables and direct view switch remain usable at ${width}p
   await expect(table.locator('[title="Quartalszahlen stehen bevor"]')).toHaveText("1");
   for (const value of ["85", "90", "86", "89"]) await expect(table.getByRole("cell", { name: value, exact: true })).toHaveCount(1);
   await expect(page.locator(".stock-research-cards")).toHaveCount(0);
+  await showDisplaySettings(page);
   await expect(page.locator("main > header").getByRole("button", { name: mode === "product" ? "Zur klassischen Ansicht wechseln" : "Zur neuen Ansicht wechseln", exact: true })).toBeVisible();
   // A wide table scrolls within its own panel, leaving the page usable on mobile.
   expect(await table.locator("..").evaluate(el => getComputedStyle(el).overflowX)).toBe("auto");

@@ -1,4 +1,7 @@
 "use client";
+import { storageKey } from "@/lib/member-storage";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import {
   ColumnDef,
@@ -20,6 +23,8 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { api } from "@/lib/api/client";
 import { QueryState } from "@/components/ui/query-state";
+import { ProductDetails } from "@/components/ui/product-details";
+import { useProductUi } from "@/components/ui/ui-mode-provider";
 import { useJob } from "@/lib/use-job";
 import { formatPercent, qualityLabel } from "@/lib/format";
 import type { PendingStatus, SellRankingRow, Tone } from "@/lib/types/api";
@@ -32,18 +37,19 @@ const toneByStatus: Record<SellRankingRow["status"], Tone> = { Halten: "good", B
 const toneByPending: Record<PendingStatus, Tone> = { halten: "good", in_bestaetigung: "warning", snoozed: "neutral", scharf: "bad" };
 
 export default function SellMonitorPage() {
+  const product = useProductUi();
   const router = useRouter();
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["sell-ranking"], queryFn: api.sellRanking });
   const { data, isLoading } = query;
   const [jobId, setJobId] = useState<string | null>(null);
-  useEffect(() => { try { setJobId(window.sessionStorage.getItem("sell-monitor-active-job")); } catch { /* Storage is optional. */ } }, []);
+  useEffect(() => { try { setJobId(window.sessionStorage.getItem(storageKey("sell-monitor-active-job"))); } catch { /* Storage is optional. */ } }, []);
   const job = useJob(jobId, ["sell-ranking", "home-dashboard"]);
   const monitorMutation = useMutation({
     mutationFn: () => api.startJob({ type: "position_atr_monitor", payload: { mode: "manual", source: "sell_monitor", force: true } }),
     onSuccess: created => {
       setJobId(created.job_id);
-      try { window.sessionStorage.setItem("sell-monitor-active-job", created.job_id); } catch { /* Storage is optional. */ }
+      try { window.sessionStorage.setItem(storageKey("sell-monitor-active-job"), created.job_id); } catch { /* Storage is optional. */ }
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
     }
   });
@@ -54,8 +60,8 @@ export default function SellMonitorPage() {
     setSorting(readStoredState(SORT_KEY, [{ id: "recommendation_pct", desc: true }]));
     setColumnVisibility(readStoredState(VISIBILITY_KEY, {}));
   }, []);
-  useEffect(() => { window.localStorage.setItem(SORT_KEY, JSON.stringify(sorting)); }, [sorting]);
-  useEffect(() => { window.localStorage.setItem(VISIBILITY_KEY, JSON.stringify(columnVisibility)); }, [columnVisibility]);
+  useEffect(() => { window.localStorage.setItem(storageKey(SORT_KEY), JSON.stringify(sorting)); }, [sorting]);
+  useEffect(() => { window.localStorage.setItem(storageKey(VISIBILITY_KEY), JSON.stringify(columnVisibility)); }, [columnVisibility]);
 
   const columns = useMemo<ColumnDef<SellRankingRow>[]>(() => [
     { accessorKey: "ticker", header: "Position", cell: ({ row }) => <div><Link className="font-semibold text-[#172033] underline decoration-dotted" href={`/sell-monitor/${encodeURIComponent(row.original.ticker)}`} onClick={event => event.stopPropagation()}>{row.original.ticker}</Link><div className="text-xs text-[#687386]">{row.original.name}</div></div> },
@@ -103,7 +109,7 @@ export default function SellMonitorPage() {
       </div>
     </div>
 
-    <ManualSellPreview />
+    {!product && <ManualSellPreview />}
 
     <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
       <KpiCard item={{ label: "Verkaufen", value: String(sellCount), detail: "nur bei verlässlicher Datenbasis", tone: sellCount ? "bad" : "good" }} />
@@ -113,7 +119,7 @@ export default function SellMonitorPage() {
     </div>
 
     <section className="overflow-hidden rounded-[14px] border border-[#e3e8ef] bg-white shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
-      <div className="flex items-center justify-between border-b border-[#e8edf2] px-4 py-3"><div><h2 className="text-sm font-semibold text-[#172033]">Positionssignale</h2><p className="mt-0.5 text-xs text-[#687386]">Sortierung und Spaltenauswahl werden lokal gespeichert.</p></div><ColumnMenu table={table} /></div>
+      <div className="flex items-center justify-between gap-2 border-b border-[#e8edf2] px-4 py-3"><div><h2 className="text-sm font-semibold text-[#172033]">Positionssignale</h2><p className="mt-0.5 text-xs text-[#687386]">Sortierung und Spaltenauswahl werden lokal gespeichert.</p></div><div className={product ? "hidden md:block" : undefined}><ColumnMenu table={table} /></div></div>
       <div className="divide-y divide-[#e8edf2] md:hidden">{tableRows.map((row) => <MobileSellRow key={row.id} row={row.original} />)}</div>
       <div ref={scrollParentRef} className="hidden max-h-[560px] overflow-auto md:block">
         <table className="w-full min-w-[1100px] border-collapse text-sm">
@@ -126,6 +132,7 @@ export default function SellMonitorPage() {
         </table>
       </div>
     </section>
+    {product && <ProductDetails title="Eine Aktie frei prüfen"><ManualSellPreview /></ProductDetails>}
   </div>;
 }
 
@@ -138,8 +145,8 @@ function MobileSellRow({ row }: { row: SellRankingRow }) {
   return <div className="p-4"><div className="flex items-start justify-between gap-3"><div><Link className="inline-flex items-center gap-1.5 font-semibold text-[#172033]" href={`/sell-monitor/${row.ticker}`}>{row.ticker}<ExternalLink size={13} /></Link><div className="text-xs text-[#687386]">{row.name}</div></div><StatusChip tone={blocked ? "bad" : toneByStatus[row.status]}>{blocked ? "Daten prüfen" : row.status}</StatusChip></div><div className="mt-3 grid grid-cols-3 gap-2 text-sm"><Mini label="P&L" value={formatPercent(row.pnl_pct)} /><Mini label="Gesundheit" value={blocked ? "–" : row.health_score.toFixed(0)} /><Mini label="Tranche" value={blocked ? "–" : `${row.decision_eligible ? `${row.recommendation_pct}%` : "–"}`} /></div><p className="mt-2 text-xs leading-5 text-[#687386]">{blocked ? row.eligibility_reason || row.data_quality_detail : row.primary_signal || row.reason}</p></div>;
 }
 
-function Mini({ label, value }: { label: string; value: string }) { return <div className="rounded-[8px] bg-[#f7f9fb] px-2 py-2"><div className="text-[9px] uppercase text-[#687386]">{label}</div><div className="mt-0.5 font-semibold text-[#172033]">{value}</div></div>; }
+function Mini({ label, value }: { label: string; value: string }) { return <div className="rounded-[8px] bg-[#f7f9fb] px-2 py-2"><div className="text-[9px] uppercase text-[#687386]"><GlossaryLabel text={label} /></div><div className="mt-0.5 font-semibold text-[#172033]">{value}</div></div>; }
 function qualityTone(status: SellRankingRow["data_quality_status"]): Tone { return status === "trusted" ? "good" : status === "blocked" ? "bad" : "warning"; }
 function pendingLabel(status: PendingStatus) { return ({ halten: "Intakt", in_bestaetigung: "Bestätigung", snoozed: "Pausiert", scharf: "Aktiv" } as const)[status]; }
 function columnLabel(id: string) { return ({ ticker: "Position", pnl_pct: "P&L", health_score: "Gesundheit", recommendation_pct: "Tranche", status: "Entscheidung", pending_status: "Bestätigung", primary_signal: "Grund", data_quality_status: "Datenbasis" } as Record<string, string>)[id] ?? id; }
-function readStoredState<T>(key: string, fallback: T): T { try { const raw = window.localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
+function readStoredState<T>(key: string, fallback: T): T { try { const raw = window.localStorage.getItem(storageKey(key)); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }

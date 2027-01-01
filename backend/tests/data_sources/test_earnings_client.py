@@ -132,3 +132,11 @@ def test_nasdaq_earnings_calendar_reports_provider_error() -> None:
             end_date=date(2026, 7, 31),
             session=session,
         )
+
+
+def test_calendar_skips_closed_exchange_days():
+    session = _Session({"2026-12-28": _Response(200, {"data": {"rows": []}})})
+    earnings_client.fetch_nasdaq_earnings_calendar(
+        start_date=date(2026, 12, 25), end_date=date(2026, 12, 28), session=session,
+    )
+    assert [call["params"]["date"] for call in session.calls] == ["2026-12-28"]

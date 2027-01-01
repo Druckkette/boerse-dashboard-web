@@ -102,7 +102,10 @@ export type BetaSellPreview = {
   evaluation: Pick<SellEvaluation, "display_label" | "explanation_short" | "emergency_features" | "offensive_features" | "defensive_features">;
 };
 
-function getApiBaseUrl() { return "/api/v1"; }
+function getApiBaseUrl() {
+  const page = typeof window === "undefined" ? "" : window.location.pathname;
+  return page === "/admin" || page.startsWith("/admin/") ? "/api/v1/admin" : "/api/v1";
+}
 
 export async function workspaceRequest<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await safeFetch(`/desk${path}`, { method, headers: { "Content-Type": "application/json" }, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
@@ -157,22 +160,28 @@ async function postJson<T>(path: string, body?: unknown): Promise<T> {
 }
 
 function safeFetch(path: string, init: RequestInit): Promise<Response> {
-  return withApiSlot(() => performFetch(path, init));
+  // Navigation can change the active scope while a request waits for a slot.
+  const url = `${getApiBaseUrl()}${path}`;
+  const member = typeof document === "undefined" ? undefined : document.documentElement.dataset.member;
+  return withApiSlot(() => performFetch(url, init, member));
 }
 
-async function performFetch(path: string, init: RequestInit): Promise<Response> {
-  const url = `${getApiBaseUrl()}${path}`;
+async function performFetch(url: string, init: RequestInit, member?: string): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45_000);
   try {
-    return await fetch(url, { ...init, signal: init.signal ?? controller.signal });
+    const headers = new Headers(init.headers);
+    if (member) headers.set("x-member-context",member);
+    const response = await fetch(url, { ...init, headers, signal: init.signal ?? controller.signal });
+    if (member && response.status===401) location.replace("/");
+    return response;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new Error(`API-Zeitlimit nach 45 Sekunden. Der Dienst antwortet zu langsam. Pfad: ${path}`);
+      throw new Error(`API-Zeitlimit nach 45 Sekunden. Der Dienst antwortet zu langsam. Pfad: ${url}`);
     }
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `API-Netzwerkfehler: ${detail}. Prüfe, ob Frontend-Proxy und FastAPI-Backend erreichbar sind. Pfad: ${path}`
+      `API-Netzwerkfehler: ${detail}. Prüfe, ob Frontend-Proxy und FastAPI-Backend erreichbar sind. Pfad: ${url}`
     );
   } finally {
     clearTimeout(timeout);
@@ -330,15 +339,15 @@ export const api = {
     const payload = await postJson<{ position: PortfolioPosition }>("/portfolio/positions", body);
     return payload.position;
   },
-  updatePortfolioStop: async (ticker: string, stopPrice: number | null) => {
+  updatePortfolioStop: async (ticker: string, stopPrice: number | null, currency?: string) => {
     const payload = await patchJson<{ position: PortfolioPosition }>(
       `/portfolio/positions/${encodeURIComponent(ticker)}/stop`,
-      { stop_price: stopPrice }
+      { stop_price: stopPrice, currency }
     );
     return payload.position;
   },
   deletePortfolioPosition: (ticker: string) =>
-    fetch(`${getApiBaseUrl()}/portfolio/positions/${ticker}`, { method: "DELETE" }).then((response) => {
+    safeFetch(`/portfolio/positions/${ticker}`, { method: "DELETE" }).then((response) => {
       if (!response.ok) throw new Error(`API request failed: ${response.status} ${response.statusText}`);
       return response.json() as Promise<{ ticker: string; closed: boolean }>;
     }),
@@ -391,7 +400,8 @@ export const api = {
     postJson<{ entry: TrancheLogEntry; tranche_log: TrancheLogEntry[] }>(`/sell/${ticker}/tranches`, body),
   snoozeSellSignal: (ticker: string, body: { snoozed_pct: number; days: number }) =>
     postJson<{ state: { snoozed_until: string; snoozed_pct: number } }>(`/sell/${ticker}/snooze`, body),
-  reportWork: () => getJson<{ generated_at: string; due_count: number; oldest_due_at: string | null; next_due_at: string | null; groups: { group: string; status: string; reason_code: string; count: number; due_count: number; checked_24h: number; next_due_at: string | null }[]; active: { ticker: string; group: string; lease_until: string | null }[]; provider_usage: Record<string, number>; sec_bulk_cache: { available?: boolean; fetched_at?: string; bytes?: number; error?: string } }>("/jobs/report-work"),
+  qualityOverview: () => getJson<{at:string; comparison?:{checked?:string;statuses?:Record<string,string>;bars?:{date:string;ticker:string;close:number;previous:number|null;close_matches:boolean}[]}; usage:Record<string,number>; alpaca:boolean; sources:{unavailable?:boolean; alpha_configured:boolean; fmp_configured:boolean; pauses:Record<string,string>; budgets:Record<string,number>};items:{coverage?:string;listed?:string|null;outside?:boolean;technical?:boolean;pause?:string|null;symbol:string;group:string;detail:string;reason:string;effect:string;warning:string;checked:string|null;due:string|null;held:boolean;watched:boolean;last:string|null;observations:number|null}[]}>("/jobs/quality"),
+  reportWork: () => getJson<{ generated_at: string; due_count: number; oldest_due_at: string | null; next_due_at: string | null; groups: { group: string; status: string; reason_code: string; count: number; due_count: number; checked_24h: number; next_due_at: string | null }[]; active: { ticker: string; group: string; lease_until: string | null }[]; provider_usage: Record<string, number>; sources?: { submissions?: string; unavailable?: boolean; scan: { ok?: boolean; checked_at?: string; latest?: string; expected?: string; mapped?: number; universe?: number; ambiguous?: string[] }; fmp_configured: boolean; alpha_configured: boolean; pauses: Record<string,string>; budgets: { fmp: number; alpha: number } }; sec_bulk_cache: { available?: boolean; fetched_at?: string; bytes?: number; error?: string } }>("/jobs/report-work"),
   reportMissingCsvUrl: () => `${getApiBaseUrl()}/jobs/report-work/missing.csv`,
   jobProgress: async (jobId: string) => {
     const payload = await getJson<{ job: Job }>(`/jobs/${jobId}?compact=true`);

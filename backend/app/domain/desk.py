@@ -302,7 +302,7 @@ def money_weighted_return(flows: list[tuple[date, float]]) -> float | None:
     return (math.exp(unique[0]) - 1) * 100 if len(unique) == 1 else None
 
 
-def curve_statistics(points: list[dict], *, historical: bool) -> dict:
+def curve_statistics(points: list[dict], *, historical: bool, allow_linked_gaps: bool = False) -> dict:
     valid = [p for p in points if p.get("portfolio_index") is not None]
     complete = bool(points) and len(valid) == len(points)
     peak, worst = 0.0, 0.0
@@ -311,16 +311,25 @@ def curve_statistics(points: list[dict], *, historical: bool) -> dict:
         peak = max(peak, value)
         if peak > 0:
             worst = min(worst, (value / peak - 1) * 100)
-    available = historical and complete and valid[0]["portfolio_index"] > 0
+    linked = (
+        len(points) > 1
+        and points[0].get("portfolio_index") is not None
+        and points[0]["portfolio_index"] > 0
+        and points[-1].get("portfolio_index") is not None
+    )
+    available = historical and linked and (complete or allow_linked_gaps)
     return dict(
         twr_pct=(valid[-1]["portfolio_index"] / valid[0]["portfolio_index"] - 1) * 100
         if available
         else None,
-        max_drawdown_pct=worst if available else None,
+        max_drawdown_pct=worst if available and complete else None,
+        observed_drawdown_pct=worst if available and not complete else None,
         covered_points=len(valid),
         total_points=len(points),
         complete=complete,
-        note="Zeitgewichtete Rendite mit Cashflows am Tagesende."
-        if available
-        else "Vollständige historische Bewertungen erforderlich; Simulationen und Lücken sind keine belegte Depotperformance.",
+        note=(
+            "Zeitgewichtete Rendite mit Cashflows am Tagesende."
+            if available
+            else "Für die zeitgewichtete Rendite fehlen durchgehend verknüpfbare historische Bewertungen."
+        ),
     )

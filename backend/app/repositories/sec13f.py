@@ -6,6 +6,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import select, func, delete
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import AppSetting, Institutional13FTrend, Instrument, Sec13fCusipMapping
@@ -237,7 +238,7 @@ def get_latest_trends_for_tickers(tickers: list[str]) -> dict[str, Institutional
                     Institutional13FTrend.ticker.asc(),
                     Institutional13FTrend.report_period.desc(),
                 )
-                .distinct(Institutional13FTrend.ticker)
+                .ext(distinct_on(Institutional13FTrend.ticker))
             ).all()
             latest: dict[str, Institutional13FTrendRow] = {}
             for row in rows:

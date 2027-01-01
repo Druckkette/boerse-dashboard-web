@@ -31,6 +31,48 @@ nicht mehr automatisch die gesamte Aktie. Muster können keine Unterbrechung
 überspannen. Vorgehen und Grenzen stehen im
 [v4-Bericht zur Datenqualität](chart-analysis-data-quality-v4.md).
 
+## Musterprüfung ab Version `chapter-4.2-v5`
+
+Bei stark schwankenden Kursen prüft der Detektor zusätzlich, wie gut zwei
+Geraden mit gemeinsamem Tiefpunkt den Verlauf erklären. Der Tiefpunkt darf
+innerhalb der mittleren 80 % des Zeitfensters liegen. Liegen weniger als 30 %
+der geglätteten Kurse **am Stück** in der Bodenzone, scheidet der Cup aus,
+sobald das V besser passt. Bei längerem zusammenhängendem Boden muss das V
+einen um mehr als 25 % geringeren Fehler als die kubische Kurve erreichen.
+Die Schwellen sind technische Näherungen. Die Prüfung verwendet nur
+Schlusskurse bis zum betrachteten rechten Rand.
+
+Box und High Tight Flag verwenden ihr tatsächliches Widerstandshoch für
+Tiefenprüfung und Anzeige. Bei mehreren möglichen Flaggenmasten gewinnt das
+früheste nachweisbare Muster. Mast und Flagge teilen keine Volumensitzung.
+Nach 35 Kalendertagen ab Erkennung kann ein Kursanstieg keinen Ausbruch
+mehr auslösen. Die kürzere Handle-Frist bleibt wirksam. Der neue Parameterhash
+kennzeichnet frühere Scans als veraltet.
+
+### Vergleich mit v4
+
+| Prüfreihe | v4 | v5 |
+|---|---:|---:|
+| Als Cup eingestufte spitze V-Verläufe im bisherigen Stresstest | 25/420 | 10/420 |
+| Als Cup eingestufte V-Verläufe im zusätzlichen Paarvergleich | 74/480 | 53/480 |
+| Erkannte U-Verläufe im selben Paarvergleich | 450/480 | 441/480 |
+| Historische Buch- und Referenzfälle mit passendem Muster und Erkennungsfenster | 8/8 | 8/8 |
+
+Die strengere Prüfung vermeidet Fehlmeldungen und übersieht einzelne runde
+Formen. Im Paarvergleich variieren Länge, Tiefe, Lage des Tiefs und Rauschen.
+Die künstlichen Reihen dienten zur Kalibrierung. Sie erlauben keine Aussage
+über allgemeine Trefferquoten oder Renditen. Bei den zwei weiteren veröffentlichten
+Prüfreihen bleibt es bei 2 von 5 und 1 von 4 positiven Beispielen.
+
+Der Vergleich ist im Verzeichnis `backend` reproduzierbar. Beide Skripte
+akzeptieren für die Vergleichsversion `--module-source /pfad/zu/chart_patterns.py`.
+
+```bash
+python -m scripts.evaluate_chart_shape_stress --output /tmp/chart-stress.json
+python -m scripts.evaluate_chart_pairs
+python -m pytest -q tests/domain/test_chart_patterns*.py
+```
+
 ## Bedienung
 
 - Neuer privater Menüpunkt **Chartanalyse** (`/chart-analysis`), in beiden

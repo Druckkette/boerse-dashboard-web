@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from app.services.portfolio_curve_prices import refresh_portfolio_curve_prices
 
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from app.domain.market.constants import MARKET_CORE_PRICE_TICKERS, MARKET_INDEX_FALLBACK_TICKERS, MARKET_TREND_BENCHMARK, SECTOR_ETF_TICKERS
 from app.domain.market.volatility import VOLATILITY_TICKERS
 from app.repositories import jobs as job_repository
-from app.services.prices import PriceRange, PriceRefreshSymbol, refresh_price_cache_for_symbols
+from app.repositories.prices import list_inconsistent_yahoo_symbols, list_suspect_price_bases, save_instrument_metadata
+from app.repositories.universes import ResolvedUniverseSymbolRow, list_universe_tickers
+from app.services.market_calendar import completed_us_market_session, expected_us_market_session
+from app.services.prices import PriceRange, PriceRefreshSymbol, _wake_price_dependents, refresh_price_cache_for_symbols
 from app.services.universes import resolve_universe_price_symbols
 from app.workers.celery_app import celery_app
+from app.workers.data_jobs import paused_data_job
 from app.workers.tasks.common import JobCancelled, raise_if_cancelled
 
 
@@ -27,6 +32,8 @@ PRICE_REFRESH_PRESETS: dict[PriceRefreshPreset, list[str]] = {
 
 @celery_app.task(bind=True, name="refresh_prices")
 def refresh_prices(self, job_id: str | None = None, payload: dict | None = None) -> dict:
+    if skipped := paused_data_job(job_id, payload or {}):
+        return skipped
     payload = payload or {}
     job = job_repository.get_job(job_id) if job_id else None
     if job is None:
@@ -35,13 +42,33 @@ def refresh_prices(self, job_id: str | None = None, payload: dict | None = None)
     preset = _normalize_preset(payload.get("preset") or payload.get("universe") or "all")
     explicit_tickers = payload.get("tickers")
     limit = _normalize_limit(payload.get("limit_universe") or payload.get("limit") or 50)
-    symbols = resolve_universe_price_symbols(
-        explicit_tickers=explicit_tickers,
-        universe_key=payload.get("universe"),
-        fallback=PRICE_REFRESH_PRESETS[preset],
-        limit=limit,
-    )
-    if _should_include_market_helpers(payload, preset=preset, explicit_tickers=explicit_tickers):
+    if payload.get("repair_price_basis") is True:
+        return _repair_price_bases(job.job_id, limit=min(limit, 100))
+    repair_inconsistent = payload.get("repair_inconsistent_yahoo") is True
+    if repair_inconsistent:
+        try:
+            candidates = list_inconsistent_yahoo_symbols(
+                through=expected_us_market_session().date, limit=min(limit, 100),
+            )
+        except Exception as exc:
+            job_repository.mark_failed(job.job_id, error_message=f"Kursprüfung konnte nicht gestartet werden: {exc}")
+            raise
+        symbols = [
+            ResolvedUniverseSymbolRow(ticker, yahoo, "repair", "ohlc_validation")
+            for ticker, yahoo in candidates
+        ]
+        if not symbols:
+            result = {"ok": True, "skipped": True, "ticker_count": 0}
+            job_repository.mark_done(job.job_id, result=result, message="Keine widersprüchlichen Yahoo-Tageskerzen zur Nachprüfung gefunden.")
+            return result
+    else:
+        symbols = resolve_universe_price_symbols(
+            explicit_tickers=explicit_tickers,
+            universe_key=payload.get("universe"),
+            fallback=PRICE_REFRESH_PRESETS[preset],
+            limit=limit,
+        )
+    if not repair_inconsistent and _should_include_market_helpers(payload, preset=preset, explicit_tickers=explicit_tickers):
         symbols = _merge_market_helper_symbols(symbols)
     tickers = [symbol.source_ticker for symbol in symbols]
     range_key = _normalize_range(payload.get("range") or "1y")
@@ -86,7 +113,7 @@ def refresh_prices(self, job_id: str | None = None, payload: dict | None = None)
 
     job_repository.mark_running(job.job_id, step="Price-Cache-Refresh startet")
     try:
-        if _should_include_market_helpers(payload, preset=preset, explicit_tickers=explicit_tickers):
+        if not repair_inconsistent and _should_include_market_helpers(payload, preset=preset, explicit_tickers=explicit_tickers):
             result["portfolio_curve_prices"] = refresh_portfolio_curve_prices()
         total = max(1, len(symbols))
         for offset in range(0, len(symbols), batch_size):
@@ -141,6 +168,13 @@ def refresh_prices(self, job_id: str | None = None, payload: dict | None = None)
                 result["success_count"] += 1
                 result["records_seen"] += int(item.get("records_seen") or 0)
                 result["records_written"] += int(item.get("records_written") or 0)
+                result["cache_only_count"] = int(result.get("cache_only_count", 0)) + int(bool(item.get("cache_only")))
+
+            if any(item.get("provider_rate_limited") for item in batch_items):
+                result["provider_rate_limited"] = True
+                result["skipped_count"] = len(symbols) - offset - len(batch_items)
+                break
+
 
             if result["failure_count"] and fail_fast:
                 raise RuntimeError("Price-Cache-Batch fehlgeschlagen.")
@@ -152,7 +186,10 @@ def refresh_prices(self, job_id: str | None = None, payload: dict | None = None)
         if result["success_count"] == 0:
             job_repository.mark_failed(
                 job.job_id,
-                error_message="Kein Ticker konnte aktualisiert werden.",
+                error_message=(
+                    "Yahoo begrenzt den Kursabruf. Gespeicherte Kurse bleiben verfügbar."
+                    if result.get("provider_rate_limited") else "Kein Ticker konnte aktualisiert werden."
+                ),
                 result=result,
             )
             return result
@@ -161,6 +198,11 @@ def refresh_prices(self, job_id: str | None = None, payload: dict | None = None)
         if result["partial"]:
             message = (f"Price-Cache teilweise aktualisiert; {result['failure_count']} Ticker fehlgeschlagen."
                 if result["failure_count"] else "Marktkurse aktualisiert; Depotkurse oder Quellenarchiv unvollständig. Details prüfen.")
+        if result.get("provider_rate_limited"):
+            message = f"Yahoo begrenzt den Kursabruf. {result['skipped_count']} weitere Symbole wurden zurückgestellt."
+        cache_only = result.get("cache_only_count", 0)
+        if cache_only:
+            message += f" Für {cache_only} Symbole wurden vorhandene Kurse angezeigt."
         job_repository.mark_done(job.job_id, result=result, message=message)
         return result
     except JobCancelled:
@@ -169,6 +211,51 @@ def refresh_prices(self, job_id: str | None = None, payload: dict | None = None)
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         job_repository.mark_failed(job.job_id, error_message=error, result=result)
+        raise
+
+
+def _repair_price_bases(job_id: str, *, limit: int) -> dict:
+    from app.services.chart_price_repair import repair_chart_history
+    from app.services.relative_strength import DEFAULT_RS_LOOKBACK_DAYS, refresh_relative_strength_ratings
+
+    job_repository.mark_running(job_id, step="Kursbasis nach Splits prüfen")
+    result: dict = {"ok": False, "checked_count": 0, "repaired_count": 0, "items": []}
+    try:
+        through = completed_us_market_session().date
+        candidates = list_suspect_price_bases(through=through, limit=limit)
+        changed = []
+        for ticker, symbol in candidates:
+            raise_if_cancelled(job_id)
+            job_repository.update_progress(
+                job_id, progress=5 + 75 * result["checked_count"] // len(candidates),
+                step="Kursbasis prüfen", message=f"{ticker}: vollständige Kurshistorie prüfen.", result=result,
+            )
+            repair = repair_chart_history(ticker, symbol, start_date=through - timedelta(days=DEFAULT_RS_LOOKBACK_DAYS), end_date=through)
+            result["items"].append(repair)
+            result["checked_count"] += 1
+            if repair["reason_code"] == "rate_limited":
+                result["provider_rate_limited"] = True
+                break
+            save_instrument_metadata(ticker, {"price_basis_checked_at": datetime.now(UTC).isoformat()})
+            if repair["records_written"]:
+                changed.append({"ticker": ticker, "price_revision_changed": True})
+        _wake_price_dependents(changed)
+        result["repaired_count"] = len(changed)
+        if changed:
+            raise_if_cancelled(job_id)
+            job_repository.update_progress(job_id, progress=85, step="Eigenes RS-Rating neu berechnen")
+            result["relative_strength"] = refresh_relative_strength_ratings(tickers=list_universe_tickers(limit=None))
+        result["partial"] = result["checked_count"] != result["repaired_count"]
+        result["ok"] = not result.get("provider_rate_limited") and result.get("relative_strength", {}).get("ok", True)
+        job_repository.mark_done(job_id, result=result, message=(
+            f"{result['checked_count']} Kursreihen geprüft, {len(changed)} vollständig neu gespeichert."
+        ))
+        return result
+    except JobCancelled:
+        job_repository.mark_cancelled(job_id)
+        return {**result, "cancelled": True}
+    except Exception as exc:
+        job_repository.mark_failed(job_id, error_message=f"{type(exc).__name__}: {exc}", result=result)
         raise
 
 

@@ -49,6 +49,13 @@ def test_missing_recent_price_is_failed_and_retried(capture, monkeypatch):
         task.archive_portfolio_prices.run()
     assert calls[0]["countdown"] == 900
     job = jobs.get_job(calls[0]["args"][0])
+    assert job.status == "queued" and job.result["attempt"] == 1
+    assert job.result["retry_at"].startswith("2026-10-17T06:30")
+    monkeypatch.setattr(task.archive_portfolio_prices.request, "retries", 2)
+    with pytest.raises(RuntimeError, match="unvollständig"):
+        task.archive_portfolio_prices.run(*calls[0]["args"])
+    job = jobs.get_job(job.job_id)
+    assert len(calls) == 1
     assert job.status == "failed" and job.result["current_missing"] == [{"date": "2026-10-16", "instruments": ["TEST"]}]
 
 

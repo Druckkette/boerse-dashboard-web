@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from functools import lru_cache
+from itertools import chain
+from math import ceil
 from app.services.market_calendar import completed_us_market_session, expected_us_market_session, daily_bar_is_final, previous_us_market_session_date
 
 from app.data_sources.finra_margin import FinraMarginDebtUnavailable, fetch_latest_margin_debt_snapshot
+from app.domain.market.constants import DEFAULT_MARKET_AMPEL_LOGIC
 from app.domain.market.ampel import (
     AMPEL_RULESET_VERSION,
     POWER_TREND_RULESET_VERSION,
@@ -54,11 +58,13 @@ from app.schemas import (
     MarketAmpelChartMarker,
     MarketAmpelChartPoint,
     MarketAmpelCycle,
+    MarketAmpelCycleEvent,
     MarketAmpelDistanceTile,
     MarketAmpelHero,
     MarketAmpelLight,
     MarketAmpelPhaseInfo,
     MarketAmpelPowerTrend,
+    MarketAmpelRecovery,
     MarketAmpelResponse,
     MarketAmpelWarningCheck,
     MarketBreadthOverviewPoint,
@@ -75,6 +81,8 @@ from app.schemas import (
     MarketSectorRotationGroup,
     MarketSectorRotationItem,
     MarketTrendAmpel,
+    MarketTrendQuality,
+    MarketTrendQualityCheck,
     SectorRankingPoint,
     SectorRankingResponse,
     SectorRankingRow,
@@ -121,14 +129,15 @@ class BreadthComputationPoint:
     up_volume: float | None = None
     down_volume: float | None = None
     up_down_volume_ratio: float | None = None
+    valid_for_nhnl: int = 0
 
 
 def _selected_market_ampel_logic() -> MarketAmpelLogic:
     try:
         value = get_app_settings().market_ampel_logic
     except Exception:
-        value = "current"
-    return "ibd" if value == "ibd" else "current"
+        return DEFAULT_MARKET_AMPEL_LOGIC
+    return value if value in ("current", "ibd") else DEFAULT_MARKET_AMPEL_LOGIC
 
 
 def get_market_overview(*, ticker: str = MARKET_TREND_BENCHMARK) -> MarketOverviewResponse:
@@ -147,7 +156,7 @@ def get_market_overview(*, ticker: str = MARKET_TREND_BENCHMARK) -> MarketOvervi
 
 
 def _build_market_overview_response(
-    clean_ticker, snapshot, trend_ampel, *, logic: MarketAmpelLogic = "current",
+    clean_ticker, snapshot, trend_ampel, *, logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC,
 ) -> MarketOverviewResponse:
     metrics = snapshot.metrics_json or {}
     if trend_ampel is None and clean_ticker == MARKET_TREND_BENCHMARK:
@@ -165,7 +174,7 @@ def _build_market_overview_response(
         data_status=_data_status_for_date(date.fromisoformat(trend_ampel.as_of) if trend_ampel else snapshot.date),
         message=_market_snapshot_message(snapshot.date, metrics, index_ticker=clean_ticker),
         phase=phase,
-        phase_label=_phase_label(phase),
+        phase_label=trend_ampel.phase_label if trend_ampel else _phase_label(phase),
         action=_overview_action(phase=phase, snapshot=snapshot, metrics=metrics, trend_ampel=trend_ampel),
         warning_count=snapshot.warning_count,
         breadth_mode=_normalize_breadth_mode(snapshot.breadth_mode),
@@ -205,7 +214,7 @@ def get_market_ampel(
         snapshot = market_repository.get_latest_market_snapshot()
     except MarketRepositoryUnavailable:
         snapshot = None
-    trend_ampel = MarketTrendAmpel.model_validate(_trend_ampel_metrics(points[-1], ticker=clean_ticker))
+    trend_ampel = _trend_ampel_from_points(points, ticker=clean_ticker)
     overview = (
         _build_market_overview_response(clean_ticker, snapshot, trend_ampel, logic=ampel_logic)
         if snapshot is not None
@@ -227,6 +236,8 @@ def get_market_ampel(
         incomplete_days = sum(not point.price_data_complete for point in points[-50:])
         if incomplete_days:
             component_errors.append(f"OHLC-Daten: {incomplete_days} unvollständige Tage in den letzten 50 Sitzungen")
+        if any(point.volume is None or point.volume <= 0 for point in points[-2:]):
+            component_errors.append("Indexvolumen: heutiger oder vorheriger bestätigter Wert fehlt; kein neues volumenabhängiges Signal möglich")
     response = build_market_ampel_response(
         ticker=clean_ticker,
         name=MARKET_AMPEL_INDEXES.get(clean_ticker, clean_ticker),
@@ -260,12 +271,16 @@ def get_market_ampel(
     return response
 
 
-@lru_cache(maxsize=24)
 def _cached_ampel_calculation(
     bars: tuple[TrendAmpelBar, ...],
     ticker: str,
     logic: MarketAmpelLogic,
 ) -> tuple[TrendAmpelPoint, ...]:
+    return _versioned_ampel_calculation(bars, ticker, logic, AMPEL_RULESET_VERSION, POWER_TREND_RULESET_VERSION)
+
+
+@lru_cache(maxsize=24)
+def _versioned_ampel_calculation(bars, ticker, logic, ruleset_version, powertrend_ruleset_version):
     return tuple(
         compute_trend_ampel(
             bars,
@@ -299,11 +314,13 @@ def build_market_ampel_response(
     rotation_groups: list[MarketSectorRotationGroup],
     defensive_lead: bool | None,
     defensive_spread_pct: float | None,
-    logic: MarketAmpelLogic = "current",
+    logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC,
 ) -> MarketAmpelResponse:
     latest = points[-1]
     previous = points[-2] if len(points) >= 2 else None
-    anchor_date, floor_mark, startschuss_low = _last_cycle_markers(points, latest)
+    anchor_date, floor_mark, startschuss_low = latest.anchor_date, latest.floor_mark, latest.startschuss_low
+    cycle_events = _cycle_events(points)
+    anchor_index = _index_for_date(points, anchor_date)
     vix_regime = _volatility_card_status(volatility, "VIX Regime")
     warning_checks = _build_ampel_warning_checks(
         points=points,
@@ -324,6 +341,15 @@ def build_market_ampel_response(
     )
     chart_points = _ampel_chart_points(points[-days:])
     return MarketAmpelResponse(
+        ruleset_version=AMPEL_RULESET_VERSION,
+        market_status=_early_market_status(latest),
+        trend_quality=_trend_quality_response(latest),
+        active_dist_count=latest.active_dist_count,
+        rolling_dist_count_25=latest.rolling_dist_count_25,
+        distribution_cycle_start_date=latest.distribution_cycle_start_date,
+        rule_origin="user_approved_ibd_webster_dashboard" if logic == "ibd" else "legacy_book",
+        rule_notes=_ampel_rule_notes(logic),
+        recovery=_ampel_recovery(points, anchor_index, logic=logic),
         logic=logic,
         as_of=latest.date,
         as_of_time=overview.as_of_time,
@@ -351,13 +377,13 @@ def build_market_ampel_response(
             ),
         ),
         phase_info=phase_info,
-        lights=_ampel_lights(latest.phase, logic=logic),
+        lights=_ampel_lights(latest.phase, logic=logic, anchor_active=latest.anchor_date is not None),
         cycle=_ampel_cycle(
             latest,
-            anchor_date=anchor_date,
-            floor_mark=floor_mark,
-            startschuss_low=startschuss_low,
+            rally_day=len(points) - anchor_index if anchor_index is not None else None,
+            last_event=cycle_events[-1] if cycle_events else None,
         ),
+        cycle_events=cycle_events,
         change_cards=_ampel_change_cards(
             latest=latest,
             previous=previous,
@@ -373,6 +399,53 @@ def build_market_ampel_response(
         chart_markers=_ampel_chart_markers(chart_points, latest, anchor_date=anchor_date, floor_mark=floor_mark),
         powertrend=_powertrend_response(latest, enabled=logic == "ibd"),
     )
+
+
+def _early_market_status(point: TrendAmpelPoint) -> str:
+    return {
+        "rot": "rally_attempt" if point.anchor_date else "correction",
+        "gruen": "confirmed_uptrend", "aufwaertstrend": "confirmed_uptrend",
+        "gelb_startschuss": "ftd_pending_confirmation",
+        "gelb_rally_unter_druck": "rally_under_pressure",
+        "gelb_trend_unter_druck": "uptrend_under_pressure",
+    }.get(point.phase, "neutral")
+
+
+def _trend_quality_response(point: TrendAmpelPoint) -> MarketTrendQuality:
+    checks = [
+        ("close_above_21", "Schluss über 21-EMA", point.close is not None and point.ema21 is not None and point.close > point.ema21, _format_number(point.ema21)),
+        ("close_above_200", "Schluss über 200-SMA", point.close is not None and point.sma200 is not None and point.close > point.sma200, _format_number(point.sma200)),
+        ("three_lows_above_21", "Drei Tagestiefs über 21-EMA", point.consec_low_above_21 >= 3, f"{min(3, point.consec_low_above_21)}/3 Sitzungen"),
+        ("three_lows_above_50", "Drei Tagestiefs über 50-SMA", point.consec_low_above_50 >= 3, f"{min(3, point.consec_low_above_50)}/3 Sitzungen"),
+        ("ma_order", "Drei Sitzungen korrekte MA-Ordnung", point.ma_order_streak >= 3, "21-EMA > 50-SMA > 200-SMA"),
+        ("ema21_rising", "21-EMA steigt", point.ema21_rising is True, "Gegenüber fünf Sitzungen zuvor"),
+        ("sma50_rising", "50-SMA steigt", point.sma50_rising is True, "Gegenüber zehn Sitzungen zuvor"),
+        ("up_structure", "Bestätigte Aufwärtsstruktur", point.market_structure == "up", _market_structure_label(point.market_structure)),
+    ]
+    passed = sum(bool(ok) for _, _, ok, _ in checks)
+    confirmed = passed == len(checks) and point.price_data_complete
+    return MarketTrendQuality(
+        confirmed=confirmed, as_of=point.date, confirmed_since=point.trend_quality_since,
+        established_since=point.established_since,
+        label="Streng bestätigt" if confirmed else "Noch nicht vollständig bestätigt",
+        passed_count=passed, total_count=len(checks),
+        checks=[MarketTrendQualityCheck(code=code, label=label, passed=bool(ok), detail=detail)
+                for code, label, ok, detail in checks],
+    )
+
+
+def _ampel_rule_notes(logic: MarketAmpelLogic) -> list[str]:
+    if logic != "ibd":
+        return ["Standardvariante mit bisheriger Buch-Bestätigungskette."]
+    return [
+        "Eigener regelbasierter Ansatz nach gewählten IBD- und Webster-Regeln; keine vollständige Nachbildung der redaktionellen IBD-Markteinschätzung.",
+        "Jeder Index wird ausschließlich aus seinen eigenen Kursen und Volumina bestätigt.",
+        "Startschuss: ab Rallytag 4, mindestens +1% und höheres positives Indexvolumen als am Vortag. Die feste 1%-Schwelle ist eine gewählte Buchregel.",
+        "Distribution: mindestens -0,2% und höheres positives Vortagsvergleichsvolumen. Ab erstem Startschuss eigener Zykluszähler; Ende nach 25 Sitzungen oder dauerhaft bei mindestens +5% im späteren Tageshoch.",
+        "Korrekturerkennung, 10%-Risikogrenze und strenge Trendqualität sind eigene Dashboard-Regeln.",
+        "Powertrend-Druckphase mit vollständiger 10/5-Wiederqualifikation ist eine Dashboard-Ergänzung. Formales Ende: 21-EMA unter 50-SMA und negativer Tagesabschluss.",
+        "Stalling Days bleiben separate Warnungen und werden nicht als Distributionstage gezählt.",
+    ]
 
 
 def _powertrend_response(latest: TrendAmpelPoint, *, enabled: bool) -> MarketAmpelPowerTrend:
@@ -484,14 +557,23 @@ def get_market_breadth_overview(
         "Marktbreite bündelt Russell-vs-S&P, Equal-Weight-ETFs, A/D, Volumen, McClellan, "
         "NH/NL, gleitende Durchschnitte und Deemer Ratio. Alle Werte stammen aus dem vorberechneten Cache."
     )
+    from app.services.freshness import TARGET_PRICE_COVERAGE, breadth_snapshot_is_current
+
+    now = datetime.now(UTC)
+    session = expected_us_market_session(now)
+    intraday = latest_meta.get("session_phase") == "intraday"
     return MarketBreadthOverviewResponse(
         as_of=latest.date,
+        intraday=intraday,
         universe=universe,
         source="database",
-        data_status=_data_status_for_date(latest_row.date),
+        observed_at=latest_meta.get("observed_at"),
+        data_status="fresh" if breadth_snapshot_is_current(latest_row.date, latest_meta, session, now) else "stale",
         message=message,
         coverage_ratio=coverage_ratio,
+        coverage_target_ratio=TARGET_PRICE_COVERAGE,
         loaded_universe=loaded_universe,
+        covered_universe=latest_meta.get("daily_covered_count"),
         requested_universe=requested_universe,
         signals=signals,
         points=points[-clean_limit:],
@@ -1119,10 +1201,52 @@ def refresh_market_breadth(
     tickers: list[str] | None = None,
     universe: str = DEFAULT_MARKET_UNIVERSE_KEY,
     lookback_days: int = 370,
+    require_current_session: bool = True,
+    job_id: str = "",
 ) -> dict:
     clean_tickers = _normalize_tickers(tickers or DEFAULT_MARKET_UNIVERSE_TICKERS)
-    start_date = date.today() - timedelta(days=max(90, min(2000, lookback_days)))
+    from app.repositories.universes import list_universe_tickers
+    from dataclasses import replace
+    official = set(list_universe_tickers(DEFAULT_MARKET_UNIVERSE_KEY, limit=None))
+    if (universe != DEFAULT_MARKET_UNIVERSE_KEY or len(official) < 350
+            or set(clean_tickers) != official):
+        return dict(ok=False, skipped=True, partial=True, records_written=0,
+                    reason="Nur das vollständige gespeicherte US-Universum darf Marktbreite veröffentlichen.")
+    require_current_session = True
+    start_date = date.today() - timedelta(days=max(550, min(2000, lookback_days)))
+    observed_at = datetime.now(UTC)
     series = market_repository.load_cached_ohlcv_for_tickers(clean_tickers, start_date=start_date)
+    session = expected_us_market_session(observed_at) if require_current_session else None
+    session_metadata = {}
+    if session is not None:
+        from app.services.freshness import MIN_BREADTH_COVERAGE, required_quote_fetch
+
+        fetch_boundary = required_quote_fetch(session, now=observed_at)
+        series = {
+            ticker: [
+                bar for bar in bars
+                if bar.date < session.date or (
+                    bar.date == session.date and bar.fetched_at is not None
+                    and fetch_boundary <= bar.fetched_at <= observed_at
+                )
+            ]
+            for ticker, bars in series.items()
+        }
+        quote_times = sorted((bars[-1].fetched_at for bars in series.values()
+                              if len(bars) >= 2 and bars[-1].date == session.date), reverse=True)
+        covered = len(quote_times)
+        required = ceil(len(clean_tickers) * MIN_BREADTH_COVERAGE)
+        if not required or covered < required:
+            return {
+                "ok": False,
+                "skipped": True,
+                "coverage_gap": required - covered,
+                "retry_candidates": [ticker for ticker, bars in series.items()
+                                     if bars and bars[-1].date < session.date],
+                "reason": f"Marktbreite wartet auf weitere aktuelle Kurse ({covered}/{len(clean_tickers)} Aktien).",
+            }
+        session_metadata = {"session_phase": session.phase, "observed_at": observed_at.isoformat(),
+                            "quote_cutoff": quote_times[required - 1].isoformat()}
     computed = compute_breadth_series(series, universe=universe, universe_size=len(clean_tickers))
     if not computed:
         return {
@@ -1134,6 +1258,18 @@ def refresh_market_breadth(
             "covered_tickers": len(series),
         }
 
+    if computed[-1].date != session.date or computed[-1].coverage_ratio < MIN_BREADTH_COVERAGE:
+        return dict(ok=False, skipped=True, partial=True, reason="Sitzung oder Abdeckung unvollständig.")
+    # Keep the warm-up history private and carry the published cumulative baseline forward.
+    prior = market_repository.list_breadth_daily(universe, limit=3)
+    anchor = next((p for p in reversed(prior) if p.date < session.date), None)
+    if anchor:
+        offset = next((p.ad_line for p in computed if p.date == anchor.date), None)
+        if offset is None:
+            return dict(ok=False, skipped=True, partial=True, reason="Anschluss an die Marktbreitenhistorie fehlt.")
+        computed = [replace(p, ad_line=p.ad_line - offset + anchor.ad_line) for p in computed if p.date > anchor.date]
+    else:
+        computed = computed[252:] or computed[-1:]
     writes = [
         BreadthDailyWrite(
             universe=point.universe,
@@ -1156,6 +1292,8 @@ def refresh_market_breadth(
                 "valid_for_50sma": point.valid_for_50sma,
                 "valid_for_200sma": point.valid_for_200sma,
                 "nhnl_uses_intraday": True,
+                "valid_for_nhnl": point.valid_for_nhnl,
+                **(session_metadata if session and point.date == session.date else {}),
                 "up_volume": point.up_volume,
                 "down_volume": point.down_volume,
                 "up_down_volume_ratio": point.up_down_volume_ratio,
@@ -1163,7 +1301,6 @@ def refresh_market_breadth(
         )
         for point in computed
     ]
-    rows_written = market_repository.upsert_breadth_daily(writes)
     volatility_points = _cached_volatility_points(limit=180)
     volatility_summary = summarize_volatility_points(volatility_points)
     equal_weight_breadth = _cached_equal_weight_breadth_status(lookback_days=lookback_days)
@@ -1177,7 +1314,7 @@ def refresh_market_breadth(
         trend_point=trend_point,
         trend_ticker=MARKET_TREND_BENCHMARK,
     )
-    market_repository.upsert_market_snapshot(snapshot)
+    rows_written = market_repository.upsert_breadth_daily(writes, snapshot=snapshot, job_id=job_id)
     return {
         "ok": True,
         "universe": universe,
@@ -1224,7 +1361,12 @@ def compute_breadth_series(
     ema_39: float | None = None
     computed: list[BreadthComputationPoint] = []
     dates = sorted(by_date)
-    nh_window = min(252, len(dates) - 2) if len(dates) > 22 else 20
+    nh_window = 252
+    # Keep closing-price indicators independent of gaps in the daily range.
+    last_incomplete: dict[str, int] = {}
+    # Monotone queues track extremes of the prior 252 sessions in amortized O(1).
+    highs = {ticker: deque() for ticker in clean_series}
+    lows = {ticker: deque() for ticker in clean_series}
 
     for current_date in dates:
         todays_points = by_date[current_date]
@@ -1236,6 +1378,7 @@ def compute_breadth_series(
         eligible_20 = 0
         eligible_50 = 0
         eligible_200 = 0
+        eligible_nhnl = 0
         new_highs = 0
         new_lows = 0
         up_volume = 0.0
@@ -1253,23 +1396,39 @@ def compute_breadth_series(
                     decliners += 1
                     down_volume += point_volume
 
-            closes_with_current = [item.close for item in history] + [point.close]
-            if len(closes_with_current) >= 20:
+            history_size = len(history)
+            if history_size >= 19:
                 eligible_20 += 1
-                above_20 += int(point.close > _mean(closes_with_current[-20:]))
-            if len(closes_with_current) >= 50:
+                above_20 += int(point.close > sum(chain((item.close for item in history[-19:]), (point.close,))) / 20)
+            if history_size >= 49:
                 eligible_50 += 1
-                above_50 += int(point.close > _mean(closes_with_current[-50:]))
-            if len(closes_with_current) >= 200:
+                above_50 += int(point.close > sum(chain((item.close for item in history[-49:]), (point.close,))) / 50)
+            if history_size >= 199:
                 eligible_200 += 1
-                above_200 += int(point.close > _mean(closes_with_current[-200:]))
+                above_200 += int(point.close > sum(chain((item.close for item in history[-199:]), (point.close,))) / 200)
 
-            previous_highs = [_point_high(item) for item in history]
-            previous_lows = [_point_low(item) for item in history]
-            if len(previous_highs) >= 20:
-                new_highs += int(_point_high(point) > max(previous_highs[-nh_window:]))
-            if len(previous_lows) >= 20:
-                new_lows += int(_point_low(point) < min(previous_lows[-nh_window:]))
+            hi, lo = highs[ticker], lows[ticker]
+            if not getattr(point, "ohlc_complete", False):
+                last_incomplete[ticker] = history_size
+                hi.clear()
+                lo.clear()
+            else:
+                boundary = history_size - nh_window
+                while hi and hi[0][0] < boundary:
+                    hi.popleft()
+                while lo and lo[0][0] < boundary:
+                    lo.popleft()
+                h, low = _point_high(point), _point_low(point)
+                if boundary >= 0 and last_incomplete.get(ticker, -1) < boundary:
+                    eligible_nhnl += 1
+                    new_highs += int(h > hi[0][1])
+                    new_lows += int(low < lo[0][1])
+                while hi and h >= hi[-1][1]:
+                    hi.pop()
+                while lo and low <= lo[-1][1]:
+                    lo.pop()
+                hi.append((history_size, h))
+                lo.append((history_size, low))
             history.append(point)
 
         net_advances = advancers - decliners
@@ -1302,6 +1461,7 @@ def compute_breadth_series(
                 covered_count=covered_count,
                 valid_for_50sma=eligible_50,
                 valid_for_200sma=eligible_200,
+                valid_for_nhnl=eligible_nhnl,
                 up_volume=up_volume if up_volume > 0 else None,
                 down_volume=down_volume if down_volume > 0 else None,
                 up_down_volume_ratio=up_down_volume_ratio,
@@ -1548,14 +1708,25 @@ def _market_trend_ampel_for_ticker(
 ) -> MarketTrendAmpel | None:
     clean_ticker = _normalize_ampel_ticker(ticker)
     points = _cached_trend_ampel_points(clean_ticker, lookback_days=lookback_days, logic=logic)
-    point = points[-1] if points else None
-    raw = _trend_ampel_metrics(point, ticker=clean_ticker)
-    if raw.get("source") == "missing":
-        return None
+    return _trend_ampel_from_points(points, ticker=clean_ticker) if points else None
+
+
+def _trend_ampel_from_points(points: Sequence[TrendAmpelPoint], *, ticker: str) -> MarketTrendAmpel:
+    raw = _trend_ampel_metrics(points[-1], ticker=ticker)
+    last_changed_at, last_change_reason = _last_phase_change(points)
+    raw.update(
+        last_changed_at=last_changed_at,
+        last_change_reason=last_change_reason,
+        last_cycle_event=_last_cycle_event(points),
+    )
+    if raw.get("logic") == "ibd":
+        raw["phase_label"] = _ibd_phase_info(points[-1], points).label
     if len(points) > 1 and points[-1].price_data_complete and points[-2].price_data_complete:
         previous = points[-2]
         if previous.date == previous_us_market_session_date(date.fromisoformat(raw["as_of"])).isoformat():
             raw.update(previous_phase=previous.phase, previous_phase_as_of=previous.date)
+    if "logic" not in raw:
+        raw = {**raw, "logic": getattr(points[-1], "logic", None) or "current"}
     return MarketTrendAmpel.model_validate(raw)
 
 
@@ -2056,9 +2227,12 @@ def _format_optional_pct(value: float | None) -> str:
     return f"{value:+.1f}%"
 
 
-def _missing_market_ampel(ticker: str, *, logic: MarketAmpelLogic = "current") -> MarketAmpelResponse:
+def _missing_market_ampel(ticker: str, *, logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC) -> MarketAmpelResponse:
     today = date.today().isoformat()
     return MarketAmpelResponse(
+        ruleset_version=AMPEL_RULESET_VERSION,
+        rule_origin="user_approved_ibd_webster_dashboard" if logic == "ibd" else "legacy_book",
+        rule_notes=_ampel_rule_notes(logic),
         logic=logic,
         as_of=today,
         as_of_time="",
@@ -2168,30 +2342,6 @@ def _ampel_data_status(value: date, *, ticker: str, price_ticker: str | None) ->
     return "fresh" if value == completed_us_market_session().date else "stale"
 
 
-def _last_cycle_markers(points: Sequence[TrendAmpelPoint], latest: TrendAmpelPoint) -> tuple[str | None, float | None, float | None]:
-    if latest.logic == "ibd":
-        # An old cycle's FTD must not become the reference for a new rally attempt.
-        if latest.anchor_date is None:
-            return None, None, None
-        startschuss_low = latest.startschuss_low
-        if startschuss_low is None:
-            for point in reversed(points):
-                if point.anchor_date != latest.anchor_date:
-                    break
-                if point.startschuss_low is not None:
-                    startschuss_low = point.startschuss_low
-                    break
-        return latest.anchor_date, latest.floor_mark, startschuss_low
-    anchor_date = latest.anchor_date or next((point.anchor_date for point in reversed(points) if point.anchor_date), None)
-    floor_mark = latest.floor_mark
-    if floor_mark is None:
-        floor_mark = next((point.floor_mark for point in reversed(points) if point.floor_mark is not None), None)
-    startschuss_low = latest.startschuss_low
-    if startschuss_low is None:
-        startschuss_low = next((point.startschuss_low for point in reversed(points) if point.startschuss_low is not None), None)
-    return anchor_date, floor_mark, startschuss_low
-
-
 def _legacy_market_action_and_tone(
     phase: str,
     warning_count: int,
@@ -2209,8 +2359,10 @@ def _ampel_phase_info(
     anchor_date: str | None,
     floor_mark: float | None,
     startschuss_low: float | None,
-    logic: MarketAmpelLogic = "current",
+    logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC,
 ) -> MarketAmpelPhaseInfo:
+    if logic == "ibd":
+        return _ibd_phase_info(latest, points)
     phase = latest.phase
     last_changed_at, last_change_reason = _last_phase_change(points)
     next_step = _next_phase_step(
@@ -2232,7 +2384,7 @@ def _ampel_phase_info(
             reason = (
                 f"Substanzielle Korrektur läuft. Ankertag: {anchor_date}. Bodenmarke: {_format_number(floor_mark)}."
                 if anchor_date and floor_mark is not None
-                else "Substanzielle Korrektur läuft. Warte auf Ankertag, also den ersten positiven Schluss."
+                else "Korrekturphase. Warte auf einen positiven Tag oder einen Schluss in der oberen Hälfte der Tageskerze."
             )
             action = (
                 "Abwarten und den Markt auf Stabilisierung beobachten."
@@ -2327,6 +2479,37 @@ def _ampel_phase_info(
     )
 
 
+def _ibd_phase_info(latest: TrendAmpelPoint, points: Sequence[TrendAmpelPoint]) -> MarketAmpelPhaseInfo:
+    changed_at, changed_reason = _last_phase_change(points)
+    if latest.phase == "rot":
+        label = "ROT - Rallyversuch" if latest.anchor_date else "ROT - Korrektur"
+        reason = (f"Rallyversuch seit {latest.anchor_date}; Bodenmarke {_format_number(latest.floor_mark)}. Noch kein gültiger Startschuss."
+                  if latest.anchor_date else "Korrekturphase; noch kein aktiver Rallyversuch.")
+        tone, action = "bad", "Stabilisierung und einen gültigen Startschuss dieses Index abwarten."
+    elif latest.phase == "gruen":
+        label, tone = "GRÜN - Aufwärtstrend bestätigt", "good"
+        reason = f"Gültiger Startschuss vom {latest.startschuss_date}; FTD-Tief {_format_number(latest.startschuss_low)}. Strenge Trendqualität wird separat geprüft."
+        if latest.ftd_negated:
+            reason = "Etablierter Aufwärtstrend über der 21-EMA erholt; der frühere Startschuss bleibt historisch negiert. Bodenmarke hält."
+        action = "Frühen Aufwärtstrend selektiv nutzen; Bodenmarke, Startschusstief und Warnzeichen beachten."
+    elif latest.phase == "gelb_rally_unter_druck":
+        label, tone = "GELB - Rally unter Druck", "warning"
+        reason = "Startschuss per Schlusskurs negiert; Anker, Bodenmarke und Rallytag bleiben erhalten."
+        action = "Für eine erneute Bestätigung ist ein neuer gültiger Startschuss erforderlich."
+    elif latest.phase == "gelb_trend_unter_druck":
+        label, tone = "GELB - Trend unter Druck", "warning"
+        reason = latest.phase_reason or "Neue technische Beschädigung seit dem Startschuss."
+        action = "Risiken prüfen; auf qualifizierte Erholung oder die maßgeblichen Preisgrenzen achten."
+    else:
+        label, tone, reason, action = "NEUTRAL", "neutral", "Noch keine Korrektur nach der Dashboard-Näherung erkannt.", "Index und eigenständige Warnzeichen beobachten."
+    return MarketAmpelPhaseInfo(
+        phase=latest.phase, label=label, reason=reason, tone=tone, action=action,
+        next_step=_next_phase_step(points, latest, anchor_date=latest.anchor_date,
+            floor_mark=latest.floor_mark, startschuss_low=latest.startschuss_low, logic="ibd"),
+        last_changed_at=changed_at, last_change_reason=changed_reason,
+    )
+
+
 def _last_phase_change(points: Sequence[TrendAmpelPoint]) -> tuple[str | None, str | None]:
     """Return the most recent real phase transition, not cycle-marker changes."""
     if len(points) < 2:
@@ -2342,6 +2525,68 @@ def _last_phase_change(points: Sequence[TrendAmpelPoint]) -> tuple[str | None, s
     return None, None
 
 
+def _daily_cycle_events(previous: TrendAmpelPoint, current: TrendAmpelPoint) -> list[MarketAmpelCycleEvent]:
+    events = []
+    if previous.anchor_date and previous.anchor_date != current.anchor_date:
+        reason = (
+            f"Tagestief {_format_number(current.low)} unter Bodenmarke {_format_number(previous.floor_mark)}"
+            if previous.phase == current.phase == "rot"
+            else current.phase_reason or "Rallyversuch beendet"
+        )
+        events.append(MarketAmpelCycleEvent(
+            date=current.date, kind="rally_ended", anchor_date=previous.anchor_date,
+            floor_mark=previous.floor_mark, startschuss_date=previous.startschuss_date,
+            startschuss_low=previous.startschuss_low, session_low=current.low, reason=reason,
+        ))
+    if current.anchor_date and current.anchor_date != previous.anchor_date:
+        events.append(MarketAmpelCycleEvent(
+            date=current.date, kind="anchor_set", anchor_date=current.anchor_date, floor_mark=current.floor_mark,
+            reason=(
+                "Positiver Tag" if current.close is not None and previous.close is not None and current.close > previous.close
+                else "Schluss in der oberen Hälfte der Tageskerze"
+            ) + f"; Bodenmarke {_format_number(current.floor_mark)}",
+        ))
+    if current.anchor_date and (current.startschuss_date == current.date or (
+        current.ftd_negated and not previous.ftd_negated
+    )):
+        confirmed = current.startschuss_date == current.date
+        events.append(MarketAmpelCycleEvent(
+            date=current.date, kind="ftd_confirmed" if confirmed else "ftd_negated",
+            anchor_date=current.anchor_date, floor_mark=current.floor_mark,
+            startschuss_date=current.startschuss_date, startschuss_low=current.startschuss_low,
+            session_low=current.low,
+            reason=(
+                f"Gültiger Startschuss; FTD-Tief {_format_number(current.startschuss_low)}"
+                if confirmed else
+                f"Schlusskurs {_format_number(current.close)} unter FTD-Tief {_format_number(current.startschuss_low)}"
+            ),
+        ))
+    if current.anchor_date and current.ftd_intraday_undercut and not current.ftd_negated:
+        events.append(MarketAmpelCycleEvent(
+            date=current.date, kind="ftd_intraday_undercut", anchor_date=current.anchor_date,
+            floor_mark=current.floor_mark, startschuss_date=current.startschuss_date,
+            startschuss_low=current.startschuss_low, session_low=current.low,
+            reason=f"FTD-Tief {_format_number(current.startschuss_low)} intraday unterschritten; Schluss {_format_number(current.close)} hält die Marke. Startschuss bleibt gültig.",
+        ))
+    return events
+
+
+def _cycle_events(points: Sequence[TrendAmpelPoint]) -> list[MarketAmpelCycleEvent]:
+    return [
+        event
+        for index in range(1, len(points))
+        for event in _daily_cycle_events(points[index - 1], points[index])
+    ]
+
+
+def _last_cycle_event(points: Sequence[TrendAmpelPoint]) -> MarketAmpelCycleEvent | None:
+    for index in range(len(points) - 1, 0, -1):
+        events = _daily_cycle_events(points[index - 1], points[index])
+        if events:
+            return events[-1]
+    return None
+
+
 def _index_for_date(points: Sequence[TrendAmpelPoint], value: str | None) -> int | None:
     if not value:
         return None
@@ -2351,6 +2596,50 @@ def _index_for_date(points: Sequence[TrendAmpelPoint], value: str | None) -> int
     return None
 
 
+def _ampel_recovery(
+    points: Sequence[TrendAmpelPoint], anchor_index: int | None, *, logic: MarketAmpelLogic,
+) -> MarketAmpelRecovery | None:
+    latest = points[-1]
+    if latest.phase != "rot" or anchor_index is None or anchor_index == 0 or not latest.price_data_complete:
+        return None
+
+    previous_high = points[anchor_index - 1].high_52w
+    high = max(
+        (point for point in points[anchor_index:] if point.price_data_complete and point.high is not None),
+        key=lambda point: point.high or 0,
+        default=None,
+    )
+    new_high = high if high and previous_high is not None and (high.high or 0) > previous_high else None
+    above_sma50 = latest.close is not None and latest.sma50 is not None and latest.close > latest.sma50
+    rising_structure = latest.market_structure == "up"
+    if not above_sma50 and not rising_structure and not (new_high and new_high.date == latest.date):
+        return None
+
+    rally_day = len(points) - anchor_index
+    minimum_day = 4 if logic == "ibd" else 6
+    missing = []
+    if rally_day < minimum_day:
+        missing.append(f"Rallytag {rally_day}, frühestens Tag {minimum_day}")
+    if latest.pct_change is None:
+        missing.append("Tagesveränderung fehlt")
+    elif latest.pct_change < 1.0:
+        change = f"{latest.pct_change:+.2f}".replace(".", ",")
+        missing.append(f"Tagesveränderung {change} % · benötigt werden mindestens +1,0 %")
+    previous_volume = points[-2].volume
+    if not latest.volume or latest.volume <= 0 or not previous_volume or previous_volume <= 0:
+        missing.append("Indexvolumen für den Vortagsvergleich fehlt")
+    elif latest.volume <= previous_volume:
+        missing.append("Indexvolumen war höchstens so hoch wie am Vortag")
+    return MarketAmpelRecovery(
+        rally_day=rally_day,
+        above_sma50=above_sma50,
+        rising_structure=rising_structure,
+        high_date=new_high.date if new_high else None,
+        high=new_high.high if new_high else None,
+        missing_ftd_conditions=missing,
+    )
+
+
 def _next_phase_step(
     points: Sequence[TrendAmpelPoint],
     latest: TrendAmpelPoint,
@@ -2358,10 +2647,26 @@ def _next_phase_step(
     anchor_date: str | None,
     floor_mark: float | None,
     startschuss_low: float | None,
-    logic: MarketAmpelLogic = "current",
+    logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC,
 ) -> str:
     """Explain the next state transition from already calculated daily data."""
     phase = latest.phase
+    if logic == "ibd":
+        if latest.ftd_negated and latest.established_since is None:
+            return "Neuer gültiger Startschuss ab Rallytag 4 erforderlich: mindestens +1%, höheres positives Indexvolumen als am Vortag und intakte Bodenmarke."
+        if phase == "gruen":
+            if latest.ftd_negated:
+                return "Etablierter Aufwärtstrend erholt; der frühere FTD bleibt historisch negiert. Bodenmarke und eigene 10%-Risikogrenze weiter überwachen."
+            return "Startschuss bestätigt den frühen Aufwärtstrend bereits. Trendqualität und Powertrend bleiben unabhängig; Bodenmarke, FTD-Tief und 10%-Risikogrenze überwachen."
+        if phase == "gelb_trend_unter_druck":
+            return "Erholung nach zwei neuen Schlusskursen über der 21-EMA und mindestens 0,1 ATR21 Abstand. Eine ungünstige MA-Reihenfolge blockiert diese Erholung nicht."
+        if phase == "rot":
+            anchor_index = _index_for_date(points, latest.anchor_date)
+            if anchor_index is None:
+                return "Ankertag abwarten: positiver Schluss oder Schluss in der oberen Hälfte der tatsächlichen, um den Vortagesschluss erweiterten Spanne."
+            rally_day = len(points) - anchor_index
+            return f"Rallytag {rally_day}. Für sofort GRÜN: frühestens Rallytag 4, mindestens +1%, höheres positives Indexvolumen als am Vortag und intakte Bodenmarke {_format_number(floor_mark)}."
+        return "Die automatische Korrekturerkennung ist eine Dashboard-Näherung: 8% Rückgang oder Schwäche unter 50-SMA bei 3% Rückgang bzw. drei rollierenden Distributionstagen."
     if phase == "gelb_rally_unter_druck":
         return "Neuer gültiger FTD erforderlich: mindestens +1%, höheres Volumen als am Vortag und intaktes Rallytief; Rallytage zählen weiter. Ein Rallytiefbruch oder schwere Marktschwäche führt zu Rot."
     if phase == "rot":
@@ -2467,7 +2772,15 @@ def _consecutive_closes_above_ema(points: Sequence[TrendAmpelPoint], *, start_in
     return count
 
 
-def _ampel_lights(phase: str, *, logic: MarketAmpelLogic = "current") -> list[MarketAmpelLight]:
+def _ampel_lights(phase: str, *, logic: MarketAmpelLogic = DEFAULT_MARKET_AMPEL_LOGIC, anchor_active: bool = False) -> list[MarketAmpelLight]:
+    if logic == "ibd":
+        return [
+            MarketAmpelLight(key="rot", label="ROT - Korrektur", active=phase == "rot" and not anchor_active, tone="bad", rule="Dashboard-Näherung erkennt die Korrektur. Noch kein aktiver Ankertag."),
+            MarketAmpelLight(key="rallyversuch", label="ROT - Rallyversuch", active=phase == "rot" and anchor_active, tone="bad", rule="Ankertag und Bodenmarke sind gesetzt. Für GRÜN fehlt ein gültiger Startschuss."),
+            MarketAmpelLight(key="gruen", label="GRÜN - Aufwärtstrend bestätigt", active=phase == "gruen", tone="good", rule="Gültiger Startschuss ab Rallytag 4 mit mindestens +1% und höherem Vortagsvolumen bestätigt sofort GRÜN. Strenge Trendqualität bleibt separat."),
+            MarketAmpelLight(key="gelb_trend_unter_druck", label="GELB - Trend unter Druck", active=phase == "gelb_trend_unter_druck", tone="warning", rule="Neue technische Beschädigung nach dem Startschuss. Erholung über 21-EMA benötigt keine vollständige MA-Reihenfolge."),
+            MarketAmpelLight(key="gelb_rally_unter_druck", label="GELB - Rally unter Druck", active=phase == "gelb_rally_unter_druck", tone="warning", rule="Startschuss per Schlusskurs negiert, Bodenmarke intakt. Neuer Startschuss im selben Versuch erforderlich."),
+        ]
     active_key = phase
     rot_rule = (
         "ROT beobachtet in der IBD Logik einen Rallyversuch bereits ab 8% Drawdown oder bei früherer Schwäche unter der 50-SMA."
@@ -2529,39 +2842,30 @@ def _ampel_lights(phase: str, *, logic: MarketAmpelLogic = "current") -> list[Ma
 def _ampel_cycle(
     latest: TrendAmpelPoint,
     *,
-    anchor_date: str | None,
-    floor_mark: float | None,
-    startschuss_low: float | None,
+    rally_day: int | None = None,
+    last_event: MarketAmpelCycleEvent | None = None,
 ) -> MarketAmpelCycle:
-    close = latest.close
     diagnostics = []
-    anchor_current = bool(anchor_date and latest.anchor_date == anchor_date)
-    floor_current = _same_optional_number(latest.floor_mark, floor_mark)
-    startschuss_current = not latest.ftd_negated and _same_optional_number(latest.startschuss_low, startschuss_low)
-    if not anchor_date:
-        diagnostics.append("Kein aktiver Ankertag")
-    elif not anchor_current:
-        diagnostics.append("Ankertag ist ein historischer letzter Wert")
-    if floor_mark is None:
-        diagnostics.append("Bodenmarke noch nicht gesetzt")
-    elif not floor_current:
-        diagnostics.append("Bodenmarke ist ein historischer letzter Wert")
-    if startschuss_low is None:
-        diagnostics.append("Startschuss-Tief noch nicht gesetzt")
-    elif not startschuss_current:
-        diagnostics.append("Startschuss/FTD ist negiert" if latest.ftd_negated else "Startschuss-Tief ist ein historischer letzter Wert")
+    if latest.anchor_date is None:
+        diagnostics.append("Kein aktiver Rallyversuch")
+    if latest.ftd_negated:
+        diagnostics.append("Startschuss/FTD ist negiert")
     diagnostics.append(f"Marktstruktur: {_market_structure_label(latest.market_structure)}")
-    if latest.phase_reason:
-        diagnostics.append(f"Letzter Phasengrund: {latest.phase_reason}")
     return MarketAmpelCycle(
-        anchor_date=anchor_date,
-        anchor_current=anchor_current,
-        floor_mark=floor_mark,
-        floor_current=floor_current,
-        floor_distance_pct=_safe_pct_change(close, floor_mark),
-        startschuss_low=startschuss_low,
-        startschuss_current=startschuss_current,
-        startschuss_distance_pct=_safe_pct_change(close, startschuss_low),
+        active_dist_count=latest.active_dist_count,
+        rolling_dist_count_25=latest.rolling_dist_count_25,
+        distribution_cycle_start_date=latest.distribution_cycle_start_date,
+        phase_reason_code=latest.phase_reason_code,
+        rally_day=rally_day,
+        last_event=last_event,
+        anchor_date=latest.anchor_date,
+        anchor_current=latest.anchor_date is not None,
+        floor_mark=latest.floor_mark,
+        floor_current=latest.floor_mark is not None,
+        floor_distance_pct=_safe_pct_change(latest.close, latest.floor_mark),
+        startschuss_low=latest.startschuss_low,
+        startschuss_current=not latest.ftd_negated and latest.startschuss_low is not None,
+        startschuss_distance_pct=_safe_pct_change(latest.close, latest.startschuss_low),
         startschuss_bonus=latest.startschuss_bonus,
         ftd_negated=latest.ftd_negated,
         ftd_intraday_undercut=latest.ftd_intraday_undercut,
@@ -2572,12 +2876,6 @@ def _ampel_cycle(
         phase_reason=latest.phase_reason,
         diagnostics=diagnostics,
     )
-
-
-def _same_optional_number(left: float | None, right: float | None) -> bool:
-    if left is None or right is None:
-        return False
-    return abs(float(left) - float(right)) <= 1e-9
 
 
 def _ampel_reasons(
@@ -2663,6 +2961,8 @@ def _ampel_change_cards(
             title="Distribution",
             value=f"{dist_now} aktive Dist.-Tage",
             detail=f"Gegenüber gestern: {delta:+d}" if delta else "Gegenüber gestern: unverändert",
+            detail2=(f"Aufwärtszyklus seit {latest.distribution_cycle_start_date}" if latest.active_dist_count is not None
+                     else "Rollierender Rückblick über 25 Sitzungen"),
             tone="good" if dist_now < 4 else ("warning" if dist_now < 6 else "bad"),
             quality=quality,
         )
@@ -2824,7 +3124,7 @@ def _build_ampel_warning_checks(
     dist_count = latest.dist_count_25
     checks.append(
         _ampel_warning_check(
-            "Distributionstage (25T)",
+            "Distributionstage des Zyklus" if latest.active_dist_count is not None else "Distributionstage rollierend (25T)",
             dist_count < 4,
             f"{dist_count} Dist.-Tage (Schwelle: 4)",
             dist_count >= 4,
@@ -2887,21 +3187,22 @@ def _build_ampel_warning_checks(
                 code="green_below_sma200",
             )
         )
-    else:
+    elif latest.sma200 is not None and latest.close is not None:
         checks.append(
             _ampel_warning_check(
-                "Kurs über 200-SMA",
+                "Kurs unter 200-SMA" if under_200 else "Kurs über 200-SMA",
                 not under_200,
                 "Unter 200-SMA" if under_200 else "OK",
                 under_200,
             )
         )
-    checks.append(_ampel_warning_check(
-        "Kurs unter 50-SMA" if under_50 else "Kurs über 50-SMA",
-        not under_50,
-        "Unter 50-SMA" if under_50 else "OK",
-        under_50,
-    ))
+    if latest.sma50 is not None and latest.close is not None:
+        checks.append(_ampel_warning_check(
+            "Kurs unter 50-SMA" if under_50 else "Kurs über 50-SMA",
+            not under_50,
+            "Unter 50-SMA" if under_50 else "OK",
+            under_50,
+        ))
     declining_up_volume = bool(latest.up_vol_declining)
     checks.append(
         _ampel_warning_check(
@@ -2993,6 +3294,10 @@ def _ampel_warning_check(
 def _ampel_chart_points(points: Sequence[TrendAmpelPoint]) -> list[MarketAmpelChartPoint]:
     return [
         MarketAmpelChartPoint(
+            ruleset_version=AMPEL_RULESET_VERSION,
+            active_dist_count=point.active_dist_count,
+            rolling_dist_count_25=point.rolling_dist_count_25,
+            trend_quality_confirmed=point.trend_quality_confirmed,
             date=point.date,
             open=point.open,
             high=point.high,
@@ -3276,6 +3581,13 @@ def _trend_ampel_metrics(point: TrendAmpelPoint | None, *, ticker: str) -> dict:
         return {"ticker": ticker, "source": "missing", "message": "Keine Benchmark-OHLCV-Daten im Cache."}
     return {
         "ticker": ticker,
+        "market_status": _early_market_status(point),
+        "trend_quality": _trend_quality_response(point).model_dump(mode="json"),
+        "active_dist_count": point.active_dist_count,
+        "rolling_dist_count_25": point.rolling_dist_count_25,
+        "distribution_cycle_start_date": point.distribution_cycle_start_date,
+        "phase_reason_code": point.phase_reason_code,
+        "rule_origin": "user_approved_ibd_webster_dashboard" if point.logic == "ibd" else "legacy_book",
         "logic": point.logic,
         "ruleset_version": AMPEL_RULESET_VERSION,
         "ftd_negated": point.ftd_negated,
@@ -3290,7 +3602,7 @@ def _trend_ampel_metrics(point: TrendAmpelPoint | None, *, ticker: str) -> dict:
         "source": "database",
         "as_of": point.date,
         "phase": point.phase,
-        "phase_label": _phase_label(point.phase),
+        "phase_label": _ibd_phase_info(point, [point]).label if point.logic == "ibd" else _phase_label(point.phase),
         "close": point.close,
         "anchor_date": point.anchor_date,
         "floor_mark": point.floor_mark,
@@ -3307,6 +3619,8 @@ def _trend_ampel_from_metrics(metrics: dict) -> MarketTrendAmpel | None:
     raw = metrics.get("trend_ampel")
     if not isinstance(raw, dict) or raw.get("source") == "missing":
         return None
+    if "logic" not in raw:
+        raw = {**raw, "logic": metrics.get("market_ampel_logic") or "current"}
     return MarketTrendAmpel.model_validate(raw)
 
 
@@ -3485,10 +3799,6 @@ def _point_volume(point: MarketPricePoint | MarketOhlcvPoint) -> float:
         return max(0.0, float(volume or 0.0))
     except (TypeError, ValueError):
         return 0.0
-
-
-def _mean(values: list[float]) -> float:
-    return sum(values) / len(values)
 
 
 def _trailing_return(values: list[float | None], periods: int) -> float | None:

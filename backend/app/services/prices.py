@@ -3,17 +3,24 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from time import monotonic
 from typing import Literal
 
-from app.data_sources.yfinance_client import FetchedPriceBar, fetch_daily_price_bars, fetch_daily_price_bars_batch
+from yfinance.exceptions import YFRateLimitError
+
+from app.data_sources.yfinance_client import (
+    FetchedPriceBar, fetch_daily_price_bars, fetch_daily_price_bars_batch, valid_daily_price_bounds,
+)
 from app.repositories import refresh_work
 from app.repositories.prices import (
     PriceBarWrite,
     PriceRepositoryUnavailable,
     get_latest_price_bar_date,
+    get_latest_price_bar_dates,
     get_price_cache_metadata,
+    list_instrument_metadata,
     list_price_bars,
-    upsert_price_bars,
+    write_price_bars,
 )
 from app.schemas import PriceBarPoint, PriceHistoryResponse, PriceRefreshResponse
 from app.services.market_calendar import expected_us_market_session
@@ -61,27 +68,33 @@ def get_price_history(ticker: str, *, range_key: PriceRange = "1y") -> PriceHist
     except PriceRepositoryUnavailable:
         rows = []
 
-    if rows:
-        points = [
-            PriceBarPoint(
-                date=row.date.isoformat(),
-                open=row.open,
-                high=row.high,
-                low=row.low,
-                close=float(row.close or 0),
-                adj_close=row.adj_close,
-                volume=row.volume,
-            )
-            for row in rows
-            if row.close is not None
-        ]
-        return _build_response(
+    valid_rows = [
+        row for row in rows
+        if row.close is not None
+        and (getattr(row, "source", None) != "yfinance" or valid_daily_price_bounds(row))
+    ]
+    if valid_rows:
+        response = _build_response(
             clean,
             range_key=range_key,
             source="database",
-            points=points,
+            points=[
+                PriceBarPoint(
+                    date=row.date.isoformat(),
+                    open=row.open,
+                    high=row.high,
+                    low=row.low,
+                    close=float(row.close),
+                    adj_close=row.adj_close,
+                    volume=row.volume,
+                )
+                for row in valid_rows
+            ],
             cache_updated_at=cache_updated_at,
         )
+        if len(valid_rows) != len(rows) and response.data_status == "fresh":
+            response.data_status = "partial"
+        return response
 
     return _build_response(
         clean,
@@ -137,6 +150,7 @@ def refresh_price_cache_for_ticker(
         if latest_cached_date
         else None
     )
+    provider_started_at = datetime.now(UTC)
     fetched = fetch_daily_price_bars(fetch_symbol, period=period, start=start_date, timeout=timeout)
     result = _write_price_cache_result(
         ticker=clean,
@@ -147,6 +161,7 @@ def refresh_price_cache_for_ticker(
         timeout=timeout,
         overlap_days=overlap_days,
         batch=False,
+        provider_started_at=provider_started_at,
     )
     _wake_price_dependents([result])
     return result
@@ -181,11 +196,13 @@ def refresh_price_cache_for_symbols(
         )
         results.extend(chunk_results)
         _wake_price_dependents(chunk_results)
+        if any(item.get("provider_rate_limited") for item in chunk_results):
+            break
     return results
 
 
 def _wake_price_dependents(results: list[dict]) -> None:
-    changed = [item["ticker"] for item in results if item.get("records_written", 0) > 0]
+    changed = [item["ticker"] for item in results if item.get("price_revision_changed", False)]
     if not changed:
         return
     try:
@@ -208,9 +225,8 @@ def _refresh_price_cache_chunk(
     overlap_days: int,
 ) -> list[dict]:
     latest_by_ticker: dict[str, date | None] = {}
-    for symbol in symbols:
-        ticker = _normalize_ticker(symbol.ticker)
-        latest_by_ticker[ticker] = _latest_cached_date(ticker) if incremental else None
+    if incremental:
+        latest_by_ticker = get_latest_price_bar_dates(symbol.ticker for symbol in symbols)
 
     if not incremental:
         return _fetch_and_write_price_symbol_group(
@@ -236,7 +252,7 @@ def _refresh_price_cache_chunk(
 
     result_by_ticker: dict[str, dict] = {}
     for start, group in grouped_by_start.items():
-        for item in _fetch_and_write_price_symbol_group(
+        group_results = _fetch_and_write_price_symbol_group(
             group,
             period=period,
             range_key=range_key,
@@ -244,8 +260,11 @@ def _refresh_price_cache_chunk(
             latest_by_ticker=latest_by_ticker,
             timeout=timeout,
             overlap_days=overlap_days,
-        ):
+        )
+        for item in group_results:
             result_by_ticker[str(item.get("ticker") or "").upper()] = item
+        if any(item.get("provider_rate_limited") for item in group_results):
+            break
 
     ordered_results: list[dict] = []
     for symbol in symbols:
@@ -267,6 +286,8 @@ def _fetch_and_write_price_symbol_group(
     overlap_days: int,
 ) -> list[dict]:
     fetch_symbols = list(dict.fromkeys(_fetch_symbol(symbol) for symbol in symbols))
+    fetch_started = monotonic()
+    provider_started_at = datetime.now(UTC)
     try:
         fetched_by_symbol = fetch_daily_price_bars_batch(
             fetch_symbols,
@@ -274,7 +295,18 @@ def _fetch_and_write_price_symbol_group(
             start=start,
             timeout=timeout,
         )
+    except YFRateLimitError:
+        # Retrying each symbol immediately would multiply requests during throttling.
+        logger.warning("Yahoo rate-limited price batch (%d symbols)", len(fetch_symbols))
+        return [
+            {"ticker": _normalize_ticker(symbol.ticker), "yahoo_symbol": _fetch_symbol(symbol),
+             "ok": False, "records_seen": 0, "records_written": 0,
+             "provider_rate_limited": True, "error_message": "Yahoo hat den Kursabruf begrenzt.",
+             "source": "yfinance"}
+            for symbol in symbols
+        ]
     except Exception as exc:
+        logger.info("Price provider batch failed after %.2fs (%d symbols)", monotonic() - fetch_started, len(fetch_symbols))
         return _refresh_price_cache_chunk_fallback(
             symbols,
             range_key=range_key,
@@ -284,6 +316,8 @@ def _fetch_and_write_price_symbol_group(
             batch_error=exc,
         )
 
+    provider_seconds = monotonic() - fetch_started
+    logger.info("Price provider batch took %.2fs (%d symbols)", provider_seconds, len(fetch_symbols))
     results: list[dict] = []
     for symbol in symbols:
         ticker = _normalize_ticker(symbol.ticker)
@@ -303,6 +337,7 @@ def _fetch_and_write_price_symbol_group(
                 batch=True,
                 batch_size=len(symbols),
                 batch_start_date=start,
+                provider_started_at=provider_started_at,
             )
         )
     return results
@@ -361,7 +396,26 @@ def _write_price_cache_result(
     batch: bool,
     batch_size: int | None = None,
     batch_start_date: date | None = None,
+    provider_started_at: datetime | None = None,
 ) -> dict:
+    expected_session = expected_us_market_session()
+    if (provider_started_at is not None and expected_session.phase == "closed" and expected_session.close_at
+        and provider_started_at < expected_session.close_at):
+        # A request that straddles the close can still contain provisional prices.
+        fetched = [bar for bar in fetched if bar.date < expected_session.date]
+    splits = {bar.date.isoformat(): float(bar.stock_split) for bar in fetched if getattr(bar, "stock_split", None)}
+    if splits:
+        reconciled = list_instrument_metadata([ticker]).get(ticker, {}).get("reconciled_stock_splits") or {}
+        if (any(reconciled.get(day) != ratio for day, ratio in splits.items())
+            and (latest_cached_date or _latest_cached_date(ticker))):
+            from app.services.chart_price_repair import repair_chart_history
+
+            repair = repair_chart_history(ticker, yahoo_symbol, start_date=fetched[0].date,
+                                          end_date=fetched[-1].date, expected_splits=splits, min_fresh_bars=2)
+            written = repair["records_written"]
+            return {**repair, "ok": bool(written), "price_revision_changed": bool(written),
+                    "provider_rate_limited": repair["reason_code"] == "rate_limited",
+                    "error_message": "" if written else repair["message"], "fetch_mode": "split_repair"}
     writes = [
         PriceBarWrite(
             date=bar.date,
@@ -376,8 +430,9 @@ def _write_price_cache_result(
         )
         for bar in fetched
     ]
-    written = upsert_price_bars(ticker, writes, yahoo_symbol=yahoo_symbol)
-    expected_session = expected_us_market_session()
+    write_started = monotonic()
+    written, revision_changed = write_price_bars(ticker, writes, yahoo_symbol=yahoo_symbol)
+    write_seconds = monotonic() - write_started
     latest_available_date = fetched[-1].date if fetched else latest_cached_date
     cache_is_recent = bool(
         latest_available_date
@@ -390,6 +445,9 @@ def _write_price_cache_result(
         "ok": ok,
         "records_seen": len(fetched),
         "records_written": written,
+        "price_revision_changed": revision_changed,
+        "cache_only": not fetched and cache_is_recent,
+        "price_db_write_seconds": round(write_seconds, 4),
         "first_date": fetched[0].date.isoformat() if fetched else None,
         "last_date": fetched[-1].date.isoformat() if fetched else None,
         "fetch_mode": "incremental" if start_date else "range",

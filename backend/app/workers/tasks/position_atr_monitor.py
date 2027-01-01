@@ -96,6 +96,7 @@ def position_atr_monitor(self, job_id: str | None = None, payload: dict | None =
             result, monitor_settings=monitor_settings, persist_state=False
         )
         signal_alerts = _apply_portfolio_signal_state(result, monitor_settings=monitor_settings)
+        raise_if_cancelled(job.job_id)
         result["stop_delivery"] = deliver_stop_alerts(
             [
                 item["stop_observation"]
@@ -356,8 +357,13 @@ def _signal_label_prose(event: dict[str, Any]) -> str:
 def _format_monitor_alert_message(alert: dict[str, Any]) -> str:
     ticker = str(alert.get("ticker") or "Deine Position")
     if alert.get("kind") == "stop":
+        name = alert.get("name") or ticker
+        lead = f"{name} hat deinen Stopp erreicht."
+        if alert.get("reason") == "stop_ongoing":
+            relation = "unter" if alert["current_price"] < alert["stop_price"] else "an"
+            lead = f"{name} liegt weiterhin {relation} deinem Stopp."
         return (
-            f"{alert.get('name') or ticker} hat deinen Stopp erreicht.\n"
+            f"{lead}\n"
             f"Der Kurs liegt bei {_german_number(alert.get('current_price'))} {alert.get('currency', 'USD')}. "
             f"Dein Stopp liegt bei {_german_number(alert.get('stop_price'))} {alert.get('currency', 'USD')}."
         )
@@ -389,6 +395,9 @@ def _format_monitor_alert_message(alert: dict[str, Any]) -> str:
 def _monitor_alert_title(alert: dict[str, Any]) -> str:
     ticker = str(alert.get("ticker") or "Depot")
     if alert.get("kind") == "stop":
+        if alert.get("reason") == "stop_ongoing":
+            relation = "unter" if alert["current_price"] < alert["stop_price"] else "am"
+            return f"{ticker} · Weiterhin {relation} Stopp"
         return f"{ticker} · Dein Stopp ist erreicht"
     if alert.get("kind") == "stock_signal_summary":
         return "Dein Depot · Die wichtigsten Veränderungen"

@@ -1,0 +1,306 @@
+:global(html):has(.shell) {
+  color-scheme: light dark;
+  --background: light-dark(#e7ecee, #11171b);
+}
+
+.shell {
+  color-scheme: light dark;
+  --journal-surface: light-dark(#f2f5f5, #1b252b);
+  --journal-band: light-dark(#e2e9eb, #25333b);
+  --journal-control: light-dark(#f7f8f8, #24323a);
+  --journal-ink: light-dark(#192a34, #eef4f5);
+  --journal-muted: light-dark(#445864, #bdcbd1);
+  --journal-rule: light-dark(#c4d0d4, #3d515b);
+  --journal-accent: light-dark(#285e53, #a0d9c4);
+  --journal-on-accent: light-dark(#f6faf8, #14241f);
+  --journal-action: light-dark(#deebe7, #284238);
+  --journal-up: light-dark(#206349, #a6dfb9);
+  --journal-down: light-dark(#982f33, #ffaba8);
+  --journal-alert: light-dark(#775016, #f3cc86);
+  --journal-blue: light-dark(#345f90, #a8caff);
+  --journal-violet: light-dark(#7e3c74, #f1abd8);
+  --panel: var(--journal-surface);
+  --panel-soft: var(--journal-band);
+  --panel-strong: var(--journal-band);
+  --border: var(--journal-rule);
+  --border-strong: var(--journal-rule);
+  --text: var(--journal-ink);
+  --text-strong: var(--journal-ink);
+  --muted: var(--journal-muted);
+  --muted-soft: var(--journal-muted);
+  --teal: var(--journal-accent);
+  --teal-soft: var(--journal-action);
+  --green: var(--journal-up);
+  --red: var(--journal-down);
+  --yellow: var(--journal-alert);
+  --blue: var(--journal-blue);
+  --green-soft: light-dark(#e4efe9, #253a30);
+  --red-soft: light-dark(#f5e5e5, #3c292d);
+  --yellow-soft: light-dark(#f3ebda, #3b3325);
+  --blue-soft: var(--journal-band);
+  --journal-inset: clamp(14px, 2.5vw, 24px);
+  --shadow-card: none;
+  background: var(--background);
+  color: var(--text);
+}
+
+/* Shared colors for the journal and for existing controls using legacy utility classes. */
+.shell > aside, .shell :global(.product-bottom-nav), .shell :global(.product-dialog) { background: var(--journal-surface); border-color: var(--journal-rule); color: var(--journal-ink); }
+.shell :global(.product-bottom-nav .product-bottom-nav-item) { color: var(--journal-muted); }
+.shell :global(.product-bottom-nav .product-bottom-nav-item:is([aria-current="page"], [data-current="true"])) { color: var(--journal-accent); }
+.shell :global(.product-bottom-nav-item:is([aria-current="page"], [data-current="true"]) .product-bottom-nav-icon) { background: var(--journal-band); box-shadow: inset 0 2px var(--journal-accent); }
+.shell :global(.product-more-link:is(:hover,[aria-current="page"])), .shell > aside a:is(:hover, [aria-current="page"]) { background: var(--journal-band); color: var(--journal-accent); }
+.shell :global(:is(.bg-white, .input-light, [class~="bg-[#fbfcfe]"], [class~="bg-[#f9fbfd]"], [class~="bg-[#f9fbfc]"])) { background-color: var(--journal-control); }
+.shell :global(:is([class~="bg-[#f7f9fb]"], [class~="bg-[#f6f8fb]"], [class~="bg-[#eef3f7]"], [class~="bg-[#f3faf8]"], .bg-slate-100)) { background-color: var(--journal-band); }
+.shell :global(:is([class~="border-[#e3e8ef]"], [class~="border-[#d8e1ea]"], [class~="border-[#d3dce6]"], [class~="border-[#cbd5e1]"], [class~="border-[#e8edf2]"], [class~="border-[#eef2f6]"], [class~="border-[#d7e8e4]"], [class~="border-[#d5ece7]"])) { border-color: var(--journal-rule); }
+.shell :global(:is([class~="text-[#172033]"], [class~="text-[#475569]"])) { color: var(--journal-ink); }
+.shell :global(:is([class~="text-[#526174]"], [class~="text-[#687386]"], [class~="text-[#8b95a5]"], [class~="text-[#4b5565]"])) { color: var(--journal-muted); }
+.shell :global([class~="text-[#0f766e]"]) { color: var(--journal-accent); }
+.shell :global([class~="text-[#138a57]"]) { color: var(--journal-up); }
+.shell :global([class~="text-[#c2413b]"]) { color: var(--journal-down); }
+.shell :global([class~="text-[#9a650f]"]) { color: var(--journal-alert); }
+.shell :global([class~="text-[#2563eb]"]) { color: var(--journal-blue); }
+.shell :global([class~="bg-[#eaf7ef]"]) { background-color: var(--green-soft); border-color: var(--journal-rule); }
+.shell :global([class~="bg-[#f4faf7]"]) { background-color: var(--green-soft); border-color: var(--journal-rule); }
+.shell :global(:is([class~="bg-[#fff0ef]"], [class~="bg-[#fff6f4]"])) { background-color: var(--red-soft); border-color: var(--journal-rule); }
+.shell :global(:is([class~="bg-[#fff7df]"], .bg-amber-50, .app-notice)) { background-color: var(--yellow-soft); color: var(--journal-alert); border-color: var(--journal-rule); }
+.shell :global([class~="bg-[#fffbf0]"]) { background-color: var(--yellow-soft); border-color: var(--journal-rule); }
+.shell :global([class~="bg-[#eef5ff]"]) { background-color: var(--journal-band); border-color: var(--journal-rule); }
+.shell :global(.app-button-primary) { color: var(--journal-on-accent); }
+.shell :global(:is([class~="bg-[#e6f5f2]"], [class~="bg-[#e8f4f2]"])) { background-color: var(--journal-action); }
+.shell :global(:is([role="option"]:is(:hover, [aria-selected="true"]), [class~="hover:bg-[#f9fbfd]"]:hover)) { background-color: var(--journal-band); }
+.shell :global([class~="divide-[#e8edf2]"] > :not(:last-child)) { border-color: var(--journal-rule); }
+.shell :global([data-chart-readout="true"]) { background: var(--journal-control); border-color: var(--journal-rule); color: var(--journal-ink); }
+.shell :is(input, textarea)::placeholder { color: var(--journal-muted); opacity: 1; }
+.shell :is(button, a, input, select, textarea, summary):focus-visible { outline-color: var(--journal-accent); }
+
+.workArea {
+  --radius-panel: 0px;
+  --radius-control: 8px;
+  min-width: 0;
+  font-family: "Market Journal Sans", system-ui, sans-serif;
+}
+
+.workArea h1 {
+  color: var(--journal-ink);
+  font: 400 clamp(27px, 3.4vw, 39px)/1.1 "Market Journal Serif", Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+.workArea :is(section, article, details):global(.border) { border-radius: var(--radius-panel) !important; }
+.workArea :is(section, article, details):global(.bg-white) { background-color: var(--journal-surface); }
+.workArea :global(.dashboard-section) { padding: clamp(12px, 2vw, 19px) var(--journal-inset); }
+.workArea :is(article, section, fieldset, details) { min-width: 0; }
+.workArea :is(table, input, select, output, time) { font-variant-numeric: tabular-nums; }
+.workArea :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.workArea :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"]) { border-color: var(--journal-rule); }
+.workArea :is(input, select, textarea):focus-visible { border-color: var(--journal-accent); }
+.workArea :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--journal-accent); }
+.workArea input::file-selector-button { border: 1px solid var(--journal-rule); border-radius: var(--radius-control); padding: .35rem .65rem; background: var(--journal-band); color: var(--journal-ink); }
+.workArea :is(button, summary)[aria-pressed="true"] { box-shadow: inset 0 -2px var(--journal-accent); }
+.workArea thead { background-color: var(--journal-band); color: var(--journal-muted); }
+.workArea :global(.app-button):hover:not(:disabled) { border-color: var(--journal-accent); }
+.workArea :global(.app-button):active:not(:disabled) { box-shadow: inset 0 0 0 1px var(--journal-accent); }
+
+.workArea :global(:is(.bg-slate-50, .bg-gray-50, [class~="bg-white/95"], [class~="bg-[#f3f6f8]"], [class~="bg-[#f5f8fa]"], [class~="bg-[#eef2f6]"])) { background-color: var(--journal-band); }
+.workArea :global(:is(.border-gray-300, .border-slate-100, .border-slate-200, .border-slate-300, [class~="border-[#dfe6ed]"], [class~="border-[#e1e7ed]"], [class~="border-[#edf1f5]"], [class~="border-[#cfd9e3]"])) { border-color: var(--journal-rule); }
+.workArea :global(:is(.text-slate-700, .text-gray-700, [class~="text-[#304052]"])) { color: var(--journal-ink); }
+.workArea :global(:is(.text-slate-500, .text-slate-600, .text-gray-500, .text-gray-600, [class~="text-[#7a8798]"], [class~="text-[#8a96a8]"], [class~="text-[#9aa5b3]"])) { color: var(--journal-muted); }
+.workArea :global(:is(.text-teal-700, .text-teal-800, .text-teal-900)) { color: var(--journal-accent); }
+.workArea :global(:is(.text-amber-700, .text-amber-800, .text-amber-900)) { color: var(--journal-alert); }
+.workArea :global(:is(.text-red-700, .text-red-800, .text-rose-700, .text-rose-800)) { color: var(--journal-down); }
+.workArea :global(:is(.text-emerald-700, .text-emerald-800)) { color: var(--journal-up); }
+.workArea :global(:is(.bg-red-50, .bg-rose-50, [class~="bg-[#fff8f7]"])) { background-color: var(--red-soft); border-color: var(--journal-rule); }
+.workArea :global(:is(.bg-emerald-50, .bg-teal-50)) { background-color: var(--green-soft); border-color: var(--journal-rule); }
+.workArea :global(:is(.bg-emerald-200, .bg-emerald-300)) { background-color: var(--journal-up); }
+.workArea :global(:is(button.bg-emerald-300, :is(button, a)[class~="bg-[#0f766e]"].text-white)) { background-color: var(--journal-accent); color: var(--journal-on-accent); }
+.workArea :global(:is([class~="hover:bg-[#f6faf9]"], [class~="hover:bg-[#f5f8fa]"], [class~="hover:bg-[#f6f8fb]"], [class~="hover:bg-[#f9fbfc]"]):hover) { background-color: var(--journal-band); }
+.workArea :global([class~="hover:text-[#172033]"]:hover) { color: var(--journal-ink); }
+.workArea :global([class~="hover:text-[#0f766e]"]:hover) { color: var(--journal-accent); }
+.workArea :global([class~="hover:border-[#0f766e]"]:hover) { border-color: var(--journal-accent); }
+
+.deskNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  padding: 4px var(--journal-inset);
+  border: 1px solid var(--journal-rule);
+  background: var(--journal-surface);
+  color: var(--journal-muted);
+  font-size: 13px;
+}
+.deskNav a { display: flex; min-width: 0; min-height: 44px; align-items: center; padding-inline: 7px; border-bottom: 2px solid transparent; }
+.deskNav a:hover { background: var(--journal-band); }
+.deskNav a[aria-current="page"] { border-color: var(--journal-accent); color: var(--journal-accent); font-weight: 600; }
+.workArea .deskPanel { --desk-panel-padding: clamp(12px, 2vw, 19px); padding-block: var(--desk-panel-padding); }
+.workArea .deskPanel > h2 {
+  margin-block-start: calc(-1 * var(--desk-panel-padding));
+  margin-inline: calc(-1 * var(--journal-inset));
+  padding: 11px var(--journal-inset);
+  border-bottom: 1px solid var(--journal-rule);
+  font: 400 clamp(22px, 3vw, 31px)/1.1 "Market Journal Serif", Georgia, serif;
+}
+.workArea .deskMetric {
+  padding: 9px 12px;
+  border-radius: 0;
+  border-width: 0 0 0 2px;
+  background: var(--journal-band);
+}
+.workArea [data-journal-kpi] { min-height: 0; border-radius: 0; }
+.workArea [data-journal-tabs] button[aria-pressed="true"] { color: var(--journal-accent); }
+@media (max-width: 560px) {
+  .deskNav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.tableScroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.workArea .tableScroll:focus-visible { outline: 2px solid var(--journal-accent); outline-offset: -2px; }
+.workArea .tableScroll thead [data-journal-column] { background-color: var(--journal-band); }
+.workArea .tableScroll tbody [data-journal-column] { background-color: var(--journal-surface); }
+.workArea .tableScroll tr:hover > [data-journal-column] { background-color: var(--journal-band); }
+@media (max-width: 1023px) {
+  .workArea .tableScroll [data-journal-column] {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    max-inline-size: min(42vw, 13rem);
+    overflow-wrap: anywhere;
+    border-inline-end: 1px solid var(--journal-rule);
+  }
+}
+@media (max-width: 560px) {
+  .workArea .rotationChart text { font-size: 29px; }
+}
+
+
+/* Product navigation */
+.shell.modern {
+  --background: light-dark(#f5f7f8, #11171b);
+  font-family: "Market Journal Sans", system-ui, sans-serif;
+}
+.shell.modern button:not(:disabled), .shell.modern summary { cursor: pointer; }
+.shell.modern > aside {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #41615f transparent;
+  background: #102f30;
+  color: #e9f4f3;
+  padding: 0 14px 16px;
+}
+.shell.modern > aside > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 23px 10px 28px;
+  font-size: 17px;
+  line-height: 1.16;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.shell.modern > aside > a svg { color: #a4efbf; }
+.shell.modern > aside a:focus-visible, .shell.modern > aside summary:focus-visible { outline-color: #a4efbf; }
+.shell.modern > aside nav a, .shell.modern > aside summary {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 41px;
+  color: #deebea;
+}
+.shell.modern > aside summary {
+  justify-content: space-between;
+  color: #9ebcba;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .095em;
+  text-transform: uppercase;
+  list-style: none;
+}
+.shell.modern > aside summary::-webkit-details-marker, .shell.modern :global(.display-settings summary)::-webkit-details-marker { display:none; }
+.shell.modern > aside details { margin-top: 12px; }
+.shell.modern > aside details:not([open]) summary svg { transform: rotate(-90deg); }
+.shell.modern > aside a:hover, .shell.modern > aside summary:hover { background: #1d4242; color: white; }
+.shell.modern > aside nav a[aria-current="page"] { color: #0e3431; background: #aff1cc; font-weight: 600; }
+.shell.modern > main > header { overflow: visible; container-type: normal; z-index: 25; background: light-dark(white, var(--journal-surface)); }
+.shell.modern > main > header > div { flex-direction: row; align-items: center; justify-content: space-between; }
+.shell.modern > main > header :global(.shell-page-heading) > :is(h1, div):first-child {
+  font: 600 clamp(21px, 2.4vw, 29px)/1.2 "Market Journal Sans", system-ui, sans-serif;
+  letter-spacing: -.035em;
+}
+.shell.modern :global(.shell-tools) { min-width: 0; gap: 12px; }
+.shell.modern :global(.header-tools-compact) { gap: 12px; }
+.shell.modern :global(.header-tools-compact input) { background: var(--background); border: 1px solid var(--journal-rule); }
+.shell.modern :global(.header-tools-compact form) { width: clamp(265px, 25vw, 410px); }
+.shell.modern :global(.display-settings) { position: relative; }
+.shell.modern :global(.display-settings summary) {
+  display: grid; place-items: center; width: 44px;
+  list-style: none; border: 1px solid var(--journal-rule); border-radius: 10px;
+}
+.shell.modern :global(.display-settings summary:hover) { background: var(--journal-band); }
+.shell.modern :global(.display-settings > div) {
+  position: absolute; right: 0; top: 50px; padding: 8px; white-space: nowrap;
+  background: var(--journal-surface); border: 1px solid var(--journal-rule); border-radius: 12px;
+  box-shadow: 0 10px 32px #0f29291a;
+}
+@media (max-width: 1023px) {
+  .shell.modern > main > header > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .shell.modern :global(.shell-tools), .shell.modern :global(.header-tools-compact) { display: contents; }
+  .shell.modern :global(.display-settings) { grid-row: 1; grid-column: 2; justify-self: end; z-index: 15; }
+  .shell.modern :global(.display-settings summary) { border: 0; }
+  .shell.modern :global(.header-tools-compact form) { grid-row: 2; width: 100%; }
+  .shell.modern :global(.header-tools-compact form:only-child) { grid-column: 1/-1; }
+  .shell.modern :global(.header-tools-compact a:only-child) { grid-row: 1; grid-column: 2; margin-right: 50px; }
+  .shell.modern > main > header { padding-block: 4px 8px; }
+}
+.help { display:flex; align-items:center; justify-content:center; gap:7px; color:var(--journal-accent); font-weight:600 }
+.guide {
+  margin:auto; padding:0; width:min(510px,94vw); max-height:88dvh; overscroll-behavior:contain;
+  border:none; border-radius:18px; color:var(--journal-ink); background:light-dark(white,var(--journal-surface));
+  box-shadow:0 16px 70px #08161633;
+}
+.guide::backdrop { background:#081b1dc0 }
+.guide > div { padding:16px 20px }
+.guide h2 { font-size:22px; font-weight:600 }
+.guide button { display:grid; place-items:center }
+.guide a { display:grid; grid-template-columns:auto 1fr auto; gap:14px; align-items:center; padding:16px 0; color:var(--journal-accent) }
+.guide a + a { border-top:1px solid var(--journal-rule) }
+.guide span { color:var(--journal-muted); font-weight:400; font-size:14px; line-height:1.55 }
+.guide b { display:block; font-size:16px; font-weight:600; color:var(--journal-ink); margin-bottom:3px }
+.guide a:hover b { color:var(--journal-accent); text-decoration:underline }
+@media(max-width:1250px) { .help span { display:none } }
+@media(max-width:1023px) {
+  .help { grid-column:2; grid-row:1; margin-right:46px; justify-self:end }
+  .shell.modern :global(.header-tools-compact a:only-child) { margin-right:92px }
+}
+@media(max-width:639px) {
+  .shell.modern > main > header > div { grid-template-columns:minmax(0,1fr) 44px 44px }
+  .shell.modern :global(.shell-page-heading) { overflow-wrap:anywhere }
+  .shell.modern :global(.header-tools-compact form) { grid-column:1/3 }
+  .shell.modern :global(.header-tools-compact a) { grid-column:3 }
+  .shell.modern :global(.header-tools-compact a:only-child) { grid-column:1; margin:0; justify-self:end; width:44px }
+  .shell.modern > main > header > div:has(:global(.header-tools-compact a:only-child)) :global(.shell-page-heading) { padding-right:44px; grid-column:1; grid-row:1 }
+  .shell.modern :global(.display-settings) { grid-column:3 }
+  .help { grid-column:2; margin-right:0 }
+  .guide > div { padding:8px 14px }
+  .guide a { padding-block:12px; gap:8px }
+  .guide span { font-size:13px }
+  .guide b { font-size:15px }
+}
+
+@media(max-width:1023px) {
+  .shell.modern :global(.account-menu) {grid-column:2;grid-row:1;justify-self:end;margin-right:94px}
+  .shell.modern:has(:global(.account-menu)) :global(.header-tools-compact a:only-child) {margin-right:140px}
+}
+@media(max-width:639px) {
+  .shell.modern :global(.account-menu) {grid-column:1;grid-row:1;margin-right:0}
+  .shell.modern:has(:global(.account-menu)) :global(.shell-page-heading) {grid-column:1;grid-row:1;padding-right:44px}
+  .shell.modern:has(:global(.account-menu)) :global(.header-tools-compact a:only-child) {margin-right:44px}
+  .shell.modern:has(:global(.account-menu)) > main > header > div:has(:global(.header-tools-compact a:only-child)) :global(.shell-page-heading) {padding-right:88px}
+}

@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarDays, LineChart, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -133,7 +135,7 @@ function CheckSection({
   return (
     <section className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
       <div className="mb-4">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="text-base font-semibold"><GlossaryLabel text={title} /></h2>
         <p className="mt-1 text-sm text-[#687386]">{subtitle}</p>
       </div>
       {checks.length === 0 ? (
@@ -144,7 +146,7 @@ function CheckSection({
             <div key={check.key} className="rounded-[10px] border border-[#e3e8ef] bg-[#fbfcfe] p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#172033]">{check.label}</h3>
+                  <h3 className="text-sm font-semibold text-[#172033]"><GlossaryLabel text={check.label} explanation={check.detail} /></h3>
                   <p className="mt-1 text-sm leading-5 text-[#687386]">{check.detail}</p>
                 </div>
                 <StatusChip tone={check.tone}>{check.category === "warning" ? (check.passed ? "OK" : "aktiv") : check.passed ? "gut" : "fehlt"}</StatusChip>
@@ -172,7 +174,7 @@ function InfoTile({
   return (
     <div className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
       <div className="mb-3 text-[#687386]">{icon}</div>
-      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#687386]">{label}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className={`mt-1 text-lg font-semibold ${color}`}>{value}</div>
     </div>
   );
@@ -190,7 +192,7 @@ function Metric({
   const color = tone === "good" ? "text-[#138a57]" : tone === "bad" ? "text-[#c2413b]" : "text-[#172033]";
   return (
     <div className="rounded-[9px] border border-[#e3e8ef] bg-[#fbfcfe] px-3 py-2">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#687386]">{label}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className={`mt-1 text-sm font-semibold ${color}`}>{value}</div>
     </div>
   );

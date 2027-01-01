@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryText, GlossaryLabel } from "@/components/ui/explanation";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { TradeJournalFilters } from "@/lib/types/api";
 export function JournalFilterDialog({
@@ -47,8 +49,7 @@ export function JournalFilterDialog({
       <form onSubmit={apply} className="space-y-4">
         <h2 className="text-lg font-semibold">Journal filtern</h2>
         <label className="block text-sm">
-          Aktie, Ticker oder ISIN
-          <input
+          <GlossaryText text={" Aktie, Ticker oder ISIN "} /><input
             className="input-dark mt-1"
             value={draft.query}
             onChange={(event) => field("query", event.target.value)}
@@ -96,7 +97,7 @@ export function JournalFilterDialog({
           ] as [keyof typeof draft, string, string[][]][]
         ).map(([key, label, options]) => (
           <label className="block text-sm" key={key}>
-            {label}
+            <GlossaryLabel text={label} />
             <select
               className="input-dark mt-1"
               value={draft[key]}
@@ -118,7 +119,7 @@ export function JournalFilterDialog({
             ] as const
           ).map(([key, label]) => (
             <label className="min-w-0 text-sm" key={key}>
-              {label}
+              <GlossaryLabel text={label} />
               <input
                 className="input-dark mt-1 min-w-0"
                 type="date"

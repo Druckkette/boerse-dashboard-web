@@ -120,9 +120,9 @@ def test_legacy_coverage_fallback_does_not_overwrite_an_explicit_zero() -> None:
 def test_breadth_uses_streamlit_rana_and_intraday_new_high_low_rules() -> None:
     start = date(2025, 1, 2)
     series = {
-        "AAA": _ohlcv_series("AAA", start, [100 + index for index in range(30)]),
-        "BBB": _ohlcv_series("BBB", start, [100 - index for index in range(30)]),
-        "CCC": _ohlcv_series("CCC", start, [50 for _index in range(30)]),
+        "AAA": _ohlcv_series("AAA", start, [100 + index for index in range(253)]),
+        "BBB": _ohlcv_series("BBB", start, [400 - index for index in range(253)]),
+        "CCC": _ohlcv_series("CCC", start, [50 for _index in range(253)]),
     }
 
     points = compute_breadth_series(series, universe="test_universe", universe_size=3)
@@ -131,6 +131,7 @@ def test_breadth_uses_streamlit_rana_and_intraday_new_high_low_rules() -> None:
     assert latest.advancers == 1
     assert latest.decliners == 1
     assert latest.mcclellan == pytest.approx(0.0)
+    assert (points[-2].new_highs, points[-2].new_lows) == (0, 0)
     assert latest.new_highs == 1
     assert latest.new_lows == 1
 
@@ -399,6 +400,7 @@ def test_market_snapshot_uses_trend_ampel_when_available() -> None:
     trend_point = TrendAmpelPoint(
         date="2025-08-12",
         phase="aufwaertstrend",
+        logic="current",
         close=550.0,
         ema21=532.0,
         sma50=510.0,
@@ -589,3 +591,89 @@ def _ohlcv_series(
         )
         for index, close in enumerate(closes)
     ]
+
+
+def test_smart_breadth_skips_unconfirmed_closing_bars(monkeypatch):
+    from datetime import UTC, datetime
+    from app.services import market
+
+    close = datetime(2026, 11, 6, 21, tzinfo=UTC)
+    prior = MarketOhlcvPoint("AAA", date(2026, 11, 5), 10, 11, 9, 10, 100)
+    intraday = MarketOhlcvPoint("AAA", close.date(), 11, 12, 10, 11, 100, close - timedelta(minutes=5))
+    monkeypatch.setattr(market, "expected_us_market_session", lambda now=None: SimpleNamespace(
+        date=close.date(), phase="closed", close_at=close,
+    ))
+    monkeypatch.setattr(market.market_repository, "load_cached_ohlcv_for_tickers",
+                        lambda *args, **kwargs: {"AAA": [prior, intraday]})
+    monkeypatch.setattr(market.market_repository, "upsert_breadth_daily", lambda rows: pytest.fail("Incomplete data written"))
+
+    from app.repositories import universes
+    official = ["AAA"] + [f"T{i}" for i in range(349)]
+    monkeypatch.setattr(universes, "list_universe_tickers", lambda *a, **kw: official)
+    subset = market.refresh_market_breadth(tickers=["AAA"], require_current_session=True)
+    assert subset["skipped"] and "vollständige" in subset["reason"]
+    result = market.refresh_market_breadth(tickers=official, require_current_session=True)
+    assert result["skipped"] is True
+    assert "0/350" in result["reason"] and "AAA" in result["retry_candidates"]
+
+
+def test_intraday_breadth_expires_with_the_quotes_that_supported_publication():
+    from datetime import UTC, datetime
+    from app.services.freshness import breadth_snapshot_is_current, required_quote_fetch
+    from app.services.market_calendar import expected_us_market_session
+
+    observed = datetime(2026, 11, 6, 16, tzinfo=UTC)
+    session = expected_us_market_session(observed)
+    oldest_required_quote = observed - timedelta(minutes=10)
+    metadata = {"session_phase": "intraday", "observed_at": observed.isoformat(),
+                "quote_cutoff": oldest_required_quote.isoformat()}
+    assert session.phase == "intraday"
+    assert required_quote_fetch(session, now=observed) == observed - timedelta(hours=1)
+    assert breadth_snapshot_is_current(session.date, metadata, session, observed)
+    assert not breadth_snapshot_is_current(session.date, metadata, session, observed + timedelta(minutes=51))
+    closed = expected_us_market_session(session.close_at)
+    assert not breadth_snapshot_is_current(session.date, metadata, closed, session.close_at)
+
+
+def test_invalid_range_leaves_close_based_breadth_intact_and_expires():
+    from dataclasses import replace
+    bars = _ohlcv_series("TEST", date(2025,1,1), [100+i for i in range(254)])
+    bars[0] = replace(bars[0], ohlc_complete=False)
+    points = compute_breadth_series({"TEST": bars}, universe="test", universe_size=1)
+    assert points[-2].advancers == 1 and points[-2].pct_above_200sma == 100
+    assert points[-2].valid_for_nhnl == points[-2].new_highs == 0
+    assert points[-1].valid_for_nhnl == points[-1].new_highs == 1
+    bars[-1] = replace(bars[-1], ohlc_complete=False)
+    last = compute_breadth_series({"TEST": bars}, universe="test", universe_size=1)[-1]
+    assert last.advancers == 1 and last.new_highs == last.valid_for_nhnl == 0
+
+
+def test_moving_extremes_match_independent_windows_with_ties_and_gaps():
+    from random import Random
+    from dataclasses import replace
+    rng = Random(31)
+    series = {}
+    for i in range(4):
+        symbol = f"X{i}"
+        bars = _ohlcv_series(symbol, date(2024,1,1), [rng.randint(40,400) for _ in range(840)])
+        bars[300+i] = replace(bars[300+i], ohlc_complete=False)
+        series[symbol] = bars
+    results = compute_breadth_series(series, universe="test", universe_size=4)
+    for t, point in enumerate(results):
+        eligible = [bars for bars in series.values() if t >= 252 and all(x.ohlc_complete for x in bars[t-252:t+1])]
+        assert point.valid_for_nhnl == len(eligible)
+        assert point.new_highs == sum(bars[t].high > max(x.high for x in bars[t-252:t]) for bars in eligible)
+        assert point.new_lows == sum(bars[t].low < min(x.low for x in bars[t-252:t]) for bars in eligible)
+
+
+def test_volatility_flags_stay_boolean_across_gaps_and_optional_columns():
+    import pandas as pd
+    from app.domain.market.volatility import _build_dashboard
+    index = pd.date_range("2026-01-05",periods=6)
+    spx = pd.DataFrame({"Close": range(100,106)}, index=index)
+    vix = pd.DataFrame({"Close": 32, "Is_Panic": True, "Ret_5d": .1, "PctRank252": .95}, index=index)
+    vxx = pd.DataFrame({"Close": [44,45], "Stress_Confirmation": [True,False], "Ret_5d": [.2,.1]}, index=index[:2])
+    frame = _build_dashboard(spx,vix,vxx)
+    assert frame["VXX_Stress_Confirmation"].dtype == bool
+    assert frame["Vol_Regime"].tolist() == ["Risk Off bestätigt"] + ["Kurzer Volatilitätsschock"] * 5
+    assert not frame["VXX_Carry_Decay"].any()

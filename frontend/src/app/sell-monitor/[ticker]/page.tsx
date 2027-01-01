@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CircleAlert } from "lucide-react";
@@ -211,7 +213,7 @@ function SellStrategyPanel({ strategy }: { strategy?: SellStrategyResult }) {
 function StrategyStatusRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded border border-[#d8e1ea] bg-white px-3 py-2">
-      <div className="text-xs uppercase text-[#687386]">{label}</div>
+      <div className="text-xs uppercase text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className="mt-1 text-[#172033]">{value}</div>
     </div>
   );
@@ -231,7 +233,7 @@ function SellFeatureSection({
     <section className="rounded border border-[#d8e1ea] bg-white p-5">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-base font-semibold">{title}</h2>
+          <h2 className="text-base font-semibold"><GlossaryLabel text={title} /></h2>
           <div className="mt-1 text-sm text-[#687386]">{description}</div>
         </div>
         <StatusChip tone={activeCount > 0 ? "warning" : "good"}>{activeCount} aktiv</StatusChip>
@@ -257,7 +259,7 @@ function SellFeatureCard({ feature }: { feature: SellRuleFeature }) {
     <div className={`rounded border p-3 ${border}`}>
       <div className="mb-2 flex items-start justify-between gap-3">
         <div>
-          <div className="font-medium">{feature.label}</div>
+          <div className="font-medium"><GlossaryLabel text={feature.label} explanation={feature.detail} /></div>
           <div className="mt-1 text-xs text-[#687386]">{feature.threshold}</div>
         </div>
         <StatusChip tone={tone}>{feature.available === false ? "nicht prüfbar" : feature.active ? "aktiv" : "inaktiv"}</StatusChip>
@@ -279,7 +281,7 @@ function toneForFeature(feature: SellRuleFeature): Tone {
 function MetricTile({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="rounded border border-[#d8e1ea] bg-[#f9fbfd] p-3">
-      <div className="text-xs uppercase text-[#687386]">{label}</div>
+      <div className="text-xs uppercase text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className="mt-2 text-xl font-semibold tabular-nums">{value}</div>
       <div className="mt-1 line-clamp-2 text-xs text-[#687386]">{detail}</div>
     </div>

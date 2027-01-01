@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
+from app.members import context
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import AppSetting
@@ -18,32 +22,47 @@ class SettingsRepositoryUnavailable(RuntimeError):
     pass
 
 
+def _effective_settings(db, row) -> dict:
+    values = dict(row.value_json or {}) if row else {}
+    if context.enabled:
+        values["rs_rating_source"] = db.scalar(text("SELECT source FROM market_rs_config"))
+    return values
+
+
 def read_settings() -> dict:
     try:
         with SessionLocal() as db:
             row = db.get(AppSetting, SETTINGS_KEY)
-            return dict(row.value_json or {}) if row is not None else {}
+            return _effective_settings(db, row)
+    except SQLAlchemyError as exc:
+        raise SettingsRepositoryUnavailable(str(exc)) from exc
+
+
+@contextmanager
+def edit_settings():
+    """Serialize read, validation and write in the account's own schema, even on first save."""
+    try:
+        with SessionLocal.begin() as db:
+            db.execute(insert(AppSetting).values(
+                key=SETTINGS_KEY, value_json={}, description="Runtime settings edited through the web UI."
+            ).on_conflict_do_nothing(index_elements=[AppSetting.key]))
+            row = db.get(AppSetting, SETTINGS_KEY, with_for_update=True)
+            values = _effective_settings(db, row)
+            yield values
+            stored = dict(values)
+            if context.enabled:
+                stored.pop("rs_rating_source", None)
+                stored.pop("data_jobs_enabled", None)
+            row.value_json = stored
     except SQLAlchemyError as exc:
         raise SettingsRepositoryUnavailable(str(exc)) from exc
 
 
 def write_settings(values: dict) -> dict:
-    try:
-        with SessionLocal() as db:
-            row = db.get(AppSetting, SETTINGS_KEY)
-            if row is None:
-                row = AppSetting(
-                    key=SETTINGS_KEY,
-                    value_json=dict(values),
-                    description="Runtime settings edited through the web UI.",
-                )
-                db.add(row)
-            else:
-                row.value_json = dict(values)
-            db.commit()
-            return dict(row.value_json or {})
-    except SQLAlchemyError as exc:
-        raise SettingsRepositoryUnavailable(str(exc)) from exc
+    with edit_settings() as stored:
+        stored.clear()
+        stored.update(values)
+    return dict(stored)
 
 
 def read_runtime_config() -> dict:
@@ -136,9 +155,12 @@ def append_pushover_delivery_log(entries: list[dict], *, limit: int = 100) -> li
 
 
 def _read_json_setting(key: str) -> dict:
+    from app.members import context
     try:
         with SessionLocal() as db:
             row = db.get(AppSetting, key)
+            if not row and context.enabled and key == "chart_analysis_scan_v1":
+                return dict(db.scalar(text("SELECT value_json FROM market_scans WHERE key=:key"), {"key":key}) or {})
             return dict(row.value_json or {}) if row is not None else {}
     except SQLAlchemyError as exc:
         raise SettingsRepositoryUnavailable(str(exc)) from exc

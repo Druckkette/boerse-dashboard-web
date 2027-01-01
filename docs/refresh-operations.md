@@ -40,6 +40,40 @@ Migration `0015_refresh_work_items` vor Neustart der Worker ausfuehren. Backend,
 
 Die Umstellung migriert keine Secrets und loescht keine Kurse. Rueckkehr zum vorherigen Image ist moeglich; die zusaetzliche Tabelle kann bestehen bleiben. Kein `down -v` verwenden.
 
+### Yahoo-Tageskurse auf dem Mac Mini (06.11.2026)
+
+`YAHOO_DAILY_BATCH_THREADS=2` aktiviert im Standardworker zwei Yahoo-Threads innerhalb eines Tageskurs-Batches. Bei fehlendem oder anderem Wert bleibt der Abruf seriell. Einzelabrufe verwenden weiterhin den bisherigen Abrufpfad. PostgreSQL liefert die letzten gespeicherten Kurstage gesammelt je inkrementellem Batch.
+
+Mehrsymbolantworten ohne Symbolspalten werden verworfen. Ungültige Tagesdaten für ein einzelnes Symbol werden isoliert. Ein aktueller vorhandener Kursbestand bleibt bei leeren Antworten erhalten und wird als `cache_only` ausgewiesen. Bei einem an die Anwendung weitergereichten Yahoo-Rate-Limit brechen regulärer Kursjob und Smart Refresh den restlichen Abruf ab. Fehlende Symbole können bei einem späteren Lauf erneut versucht werden. Wenn yfinance einen Providerfehler intern abfängt und nur fehlende Daten liefert, lässt sich daraus kein Rate-Limit sicher ableiten.
+
+Im Worker-Log stehen die Provider-Batchzeiten. Im Smart-Refresh-Ergebnis sind die aggregierte Schreibzeit und die Anzahl reiner Cache-Treffer sichtbar. Für einen Vergleich unter regulärer Last zusätzlich die Zahl fehlender Symbole und Providerfehler prüfen. Zum Zurückschalten die Variable am Standardworker auf `1` setzen und diesen Worker neu erstellen.
+
+### Aktualisierung und Nachprüfung auf dem Mac Mini (06.11.2026)
+
+| Ebene | Rhythmus in Europe/Berlin |
+| --- | --- |
+| Startseite und Marktansicht im Hauptdashboard | Im geöffneten Tab jede Minute aus dem Dashboard-Cache. Die Startseite hat zusätzlich einen serverseitigen Cache von 30 Sekunden. |
+| Aktienchart im Hauptdashboard | Im geöffneten Tab jede Minute gespeicherte Kurse lesen. Bei unvollständiger oder veralteter Historie steht ein Hinweis am Chart. |
+| Wichtige Marktindizes | Alle fünf Minuten während der tatsächlichen US-Sitzung und bis zwei Stunden nach Schluss. |
+| Marktzyklus | Werktags 16:00 und 22:30, mit bedarfsgesteuerten Reparaturläufen um 18:45 und 01:15 in der folgenden Nacht. |
+| Yahoo-Kerzenprüfung | 00:35 Dienstag bis Samstag. Höchstens 100 Symbole mit widersprüchlichen Kerzen der letzten sieben Tage nachladen. Leere Kandidatenlisten verursachen keinen Yahoo-Abruf. |
+| Split-Kursbasis | 00:45 Dienstag bis Samstag. Bis zu 100 aktive Titel mit ungeklärtem Sprung um mindestens den Faktor drei vollständig neu laden. Bei unvollständigen Antworten bleibt die vorhandene Historie erhalten. |
+| Ergänzende Indexprüfung | 01:05 Dienstag bis Samstag, mit sieben Tagen Überlappung für Yahoo-Korrekturen. |
+| Positionsmonitor und Berichtspflege | Positionsmonitor im vorgesehenen Fenster minütlich. Der Report-Dispatcher prüft jede Minute fällige Arbeit. |
+
+Browser-Abfragen lesen den gespeicherten Stand. Das Marktuniversum wird weiterhin in geplanten und inkrementellen Jobs beim Anbieter aktualisiert. Widersprüchliche Yahoo-Tageskerzen zählen bei der Aktualitätsprüfung für das Universum und den Trend-Benchmark nicht als bestätigte Kursdaten. Der nächtliche Kursjob schreibt nur erneut gelieferte gültige Kurse. Offene Fälle bleiben für einen späteren Lauf sichtbar. Zeitpläne liegen in `backend/app/workers/scheduler.py`, das private Browserintervall in `frontend/src/features/market/query-timing.ts`.
+
+Ein neu gemeldeter Split löst beim Kursabruf einen vollständigen Neuabruf des vorhandenen Bestands aus. Die eigene RS bewertet Aktien mit demselben Kursstichtag wie SPY und stellt Reihen mit ungeklärten Sprüngen zurück. Fehlt ein Titel in der zuletzt importierten Fred-Datei, verwenden Aktienansicht und Bewertung das aktuelle geprüfte eigene Rating. Die RS-Rangliste verwendet weiterhin die eingestellte Quelle für alle angezeigten Titel.
+
+
+### Veröffentlichung der Marktbreite
+
+Der geplante Marktzyklus und der Button „Marktbreite aktualisieren“ berechnen die Marktbreite direkt nach dem Kursabgleich. Der Button prüft gezielt fehlende oder zu alte Kurse. Bleiben nach dem Yahoo-Tageskursabruf Lücken, versucht Smart Refresh, sie aus den 30-Minuten-Kerzen und dann aus den 60-Minuten-Kerzen der regulären Sitzung zu ergänzen. Nach Handelsschluss muss die gesamte Sitzung lückenlos vorliegen. Vor Handelsschluss bleiben die Kurse vorläufig. Die zur Freigabe benötigten Kursabrufe dürfen während der Sitzung höchstens eine Stunde alt sein. Der Zwischenstand verliert seinen Aktualitätsstatus, sobald diese Abdeckung abläuft oder die Sitzung endet.
+
+Ein neuer Stand benötigt aktuelle Kurse für mindestens 95 Prozent des Aktienuniversums sowie alle erforderlichen Kernsymbole. Der Auftrag meldet die Abdeckung und die fehlenden Kernsymbole, wenn die Veröffentlichung ausbleibt. Die nächtliche Kursreparatur lädt nur fehlende Kurse nach. Die Pflege des Depotarchivs läuft abends separat um 22:40 Uhr und am folgenden Morgen um 06:15 Uhr.
+
+Das Abdeckungsziel liegt bei 99 Prozent. Der Nachlauf um 01:15 Uhr und der Marktbreitenlauf um 07:15 Uhr holen unterhalb dieses Ziels weiterhin fehlende Schlusskurse nach. Bei Lücken fragt der Worker den abgeschlossenen Handelstag auch explizit ab und prüft als letzten Yahoo-Ersatz lückenlose 90-Minuten-Kerzen der regulären Sitzung. Vor jedem neuen Handelstag wird das Universum mit beiden Nasdaq-Trader-Verzeichnissen abgeglichen. Eine Entfernung gilt ab dem Datum des Verzeichnisses. Ein Kursanbieterfehler allein ändert die Mitgliedschaft nicht.
+
 ## Noch nicht als fertig betrachten
 
 - Einzelne neue 13F-Einreichungen inklusive Amendments inkrementell statt ueber Bulkarchive verarbeiten.

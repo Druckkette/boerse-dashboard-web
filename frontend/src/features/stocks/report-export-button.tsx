@@ -23,6 +23,7 @@ export function ReportExportButton({ ticker, tradeId }: { ticker: string; tradeI
       if (includeAppendix) params.set("include_technical_appendix", "true");
       const query = params.size ? `?${params.toString()}` : "";
       const response = await fetch(`${base}/stocks/${encodeURIComponent(ticker)}/report.pdf${query}`, {
+        headers: document.documentElement.dataset.member ? {"x-member-context": document.documentElement.dataset.member} : {},
         cache: "no-store",
         signal: AbortSignal.timeout(120_000)
       });

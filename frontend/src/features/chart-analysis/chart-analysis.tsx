@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +9,8 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api/client";
 import { useJob } from "@/lib/use-job";
 import { LineChartCard } from "@/components/ui/line-chart-card";
+import journal from "@/components/ui/journal-shell.module.css";
+import { useMember } from "@/components/member";
 import { useBetaMode } from "@/components/beta-mode-provider";
 import { BetaStockDetailActions } from "@/features/stocks/beta-stock-detail-actions";
 import { formatNumber } from "@/lib/format";
@@ -20,7 +24,7 @@ import type {
 
 const panel = "rounded-2xl border border-[#e3e8ef] bg-white p-4 sm:p-6";
 const control =
-  "min-h-11 rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-sm text-[#172033]";
+  "min-h-11 min-w-0 rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-sm text-[#172033]";
 const button =
   "min-h-11 rounded-lg bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 const dateText = (day: string) =>
@@ -326,7 +330,7 @@ export function ChartAnalysisOverview() {
                 ["Nicht auswertbar", results.data.skipped_count || 0],
               ].map(([label, count]) => (
                 <div key={label} className="rounded-lg bg-slate-50 p-3">
-                  <dt className="text-slate-600">{label}</dt>
+                  <dt className="text-slate-600"><GlossaryLabel text={label} /></dt>
                   <dd className="mt-1 text-xl font-semibold tabular-nums">{count}</dd>
                 </div>
               ))}
@@ -348,7 +352,7 @@ export function ChartAnalysisOverview() {
             vorherigen Regeln. {beta ? "Für die Trefferliste ist ein neuer zentraler Scan erforderlich. Einzelcharts verwenden bereits die aktuellen Regeln." : "Bitte einen neuen Scan starten."}
           </p>
         )}
-        <div className="my-4 grid gap-2 sm:grid-cols-3">
+        <div className="my-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <input
             aria-label="Treffer nach Aktie filtern"
             className={control}
@@ -403,7 +407,7 @@ export function ChartAnalysisOverview() {
             <p className="mb-2 text-sm text-slate-500">
               {results.data.total} Treffer
             </p>
-            <div className="overflow-x-auto">
+            <div className={journal.tableScroll} role="region" aria-label="Erkannte Chartmuster" tabIndex={0}>
               <table className="w-full min-w-[780px] text-left text-sm">
                 <thead className="border-b text-xs text-slate-500">
                   <tr>
@@ -416,8 +420,8 @@ export function ChartAnalysisOverview() {
                       "Pivot",
                       "Zustand",
                     ].map((label) => (
-                      <th key={label} className="p-3">
-                        {label}
+                      <th key={label} scope="col" data-journal-column={label === "Aktie / Muster" || undefined} className="p-3">
+                        <GlossaryLabel text={label} />
                       </th>
                     ))}
                   </tr>
@@ -425,7 +429,7 @@ export function ChartAnalysisOverview() {
                 <tbody>
                   {results.data.rows.map((row) => (
                     <tr key={row.id} className="border-b border-slate-100">
-                      <td className="p-3">
+                      <th scope="row" data-journal-column className="p-3 font-normal">
                         <Link
                           className="font-semibold text-[#0f766e] hover:underline"
                           href={`/chart-analysis/${encodeURIComponent(row.ticker)}?pattern=${encodeURIComponent(row.id)}&rules=${row.parameter_hash}`}
@@ -433,7 +437,7 @@ export function ChartAnalysisOverview() {
                           {row.ticker} · {row.label}
                         </Link>
                         <p className="text-xs text-slate-500">{row.name}</p>
-                      </td>
+                      </th>
                       <td className="p-3">{dateText(row.start_date)}</td>
                       <td className="p-3">{dateText(row.detected_on)}</td>
                       <td className="p-3">
@@ -654,7 +658,9 @@ export function ChartAnalysisDetail({
   rules?: string;
   autoRefresh?: boolean;
 }) {
-  const beta = useBetaMode();
+  const guest = useBetaMode();
+  const member = useMember();
+  const beta = guest || !!member;
   const queryClient = useQueryClient();
   const config = useQuery({
     queryKey: ["chart-pattern-config"],
@@ -802,7 +808,7 @@ export function ChartAnalysisDetail({
         <ParameterEditor
           key={config.data.parameter_hash}
           config={config.data}
-          readOnly={beta}
+          readOnly={guest}
           onSaved={async () => {
             await Promise.all([
               queryClient.invalidateQueries({
@@ -984,7 +990,7 @@ function PatternDetails({ pattern: p }: { pattern: ChartPattern }) {
           ],
         ].map(([label, value]) => (
           <div key={label}>
-            <dt className="text-slate-500">{label}</dt>
+            <dt className="text-slate-500"><GlossaryLabel text={label} /></dt>
             <dd className="mt-1 font-medium">{value}</dd>
           </div>
         ))}

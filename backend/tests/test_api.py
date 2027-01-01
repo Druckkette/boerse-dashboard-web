@@ -662,7 +662,20 @@ def test_trade_republic_transaction_import_preview_contract(monkeypatch) -> None
     assert payload["dry_run"] is True
     assert payload["rows_total"] == 2
     assert payload["transactions_total"] == 2
-    assert payload["cash_balance_estimate"] == -772
+    assert payload["cash_balance_estimate"] == 0
+    assert payload["cash_balance_by_currency"] == {"USD": -772}
+    assert any("-772,00 USD" in w for w in payload["warnings"])
+    assert any("nur EUR-Buchungen" in w for w in payload["warnings"])
+    eur = client.post("/api/v1/portfolio/imports/tr-transactions", json={
+        "file_name": "eur.csv", "content": csv_content.replace(",USD,", ",EUR,"),
+        "dry_run": True, "replace_open_positions": False})
+    assert eur.json()["cash_balance_estimate"] == -772
+    mixed = client.post("/api/v1/portfolio/imports/tr-transactions", json={
+        "file_name": "mixed.csv", "content": csv_content +
+        "2025-01-11,2025-01-11T10:00:00Z,BUY,STOCK,APP,US03831W1080,1,50,EUR,-50,-1,0\n",
+        "dry_run": True, "replace_open_positions": False}).json()
+    assert mixed["cash_balance_estimate"] == -51
+    assert mixed["cash_balance_by_currency"] == {"EUR": -51, "USD": -772}
     assert payload["positions"][0]["ticker"] == "NVDA"
     assert payload["positions"][0]["shares"] == 8
     assert payload["mappings"][0]["isin"] == "US67066G1040"

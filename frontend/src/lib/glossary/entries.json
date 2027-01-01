@@ -488,7 +488,7 @@
   {
     "id": "begriff-82",
     "label": "Gewinn/Verlust zum Vortagsschluss",
-    "description": "Summe der Kursveränderungen der heute offenen Stückzahlen gegenüber dem vorherigen Börsenschluss. Cash, zwischenzeitliche Käufe und Verkäufe sowie historische Wechselkursänderungen sind nicht enthalten. Es ist deshalb kein vollständiges Tagesergebnis des Depots.",
+    "description": "Veränderung seit dem letzten Börsenschluss je Titel. Die Prozentangabe bezieht sich auf den vorherigen Depotwert einschließlich Barbestand. Ein- und Auszahlungen bleiben außen vor. Käufe zählen ab ihrem Kaufkurs, Verkäufe bis zum erzielten Erlös. Für beide Zeitpunkte gelten dieselben Wechselkurse. Bei fehlenden Vergleichsdaten wird nur eine Teilsumme ausgewiesen.",
     "category": "Depot- und Risikokennzahlen"
   },
   {

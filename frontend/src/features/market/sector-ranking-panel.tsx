@@ -1,9 +1,12 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { StatusChip } from "@/components/ui/status-chip";
+import journal from "@/components/ui/journal-shell.module.css";
 import { api } from "@/lib/api/client";
 import type { SectorRankingPoint, SectorRankingRow } from "@/lib/types/api";
 import { labelForStatus, toneForStatus } from "./data-status";
@@ -37,9 +40,10 @@ export function SectorRankingPanel() {
                     key={item}
                     className={[
                       "rounded-[8px] px-3 py-1.5 text-xs font-semibold transition",
-                      mode === item ? "bg-[var(--green-soft)] text-[var(--green)]" : "text-[var(--muted)] hover:text-white"
+                      mode === item ? "bg-[var(--green-soft)] text-[var(--green)]" : "text-[var(--muted)] hover:text-[var(--text)]"
                     ].join(" ")}
                     type="button"
+                    aria-pressed={mode === item}
                     onClick={() => setMode(item)}
                   >
                     {item === "daily" ? "Tagesansicht" : "Wochenansicht"}
@@ -55,9 +59,10 @@ export function SectorRankingPanel() {
                     key={item}
                     className={[
                       "rounded-[8px] px-3 py-1.5 text-xs font-semibold transition",
-                      performanceView === item ? "bg-[var(--green-soft)] text-[var(--green)]" : "text-[var(--muted)] hover:text-white"
+                      performanceView === item ? "bg-[var(--green-soft)] text-[var(--green)]" : "text-[var(--muted)] hover:text-[var(--text)]"
                     ].join(" ")}
                     type="button"
+                    aria-pressed={performanceView === item}
                     onClick={() => setPerformanceView(item)}
                   >
                     {item === "return" ? "% Gewinn" : "Platz Ranking"}
@@ -128,7 +133,7 @@ function SectorSummary({
   return (
     <section className="rounded-[14px] border border-[#e3e8ef] bg-white p-4 shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="text-base font-semibold"><GlossaryLabel text={title} /></h2>
         <Icon className={tone} size={19} />
       </div>
       <div className="space-y-2">
@@ -164,11 +169,11 @@ function SectorPerformanceTable({ points, view }: { points: SectorRankingPoint[]
   });
 
   return (
-    <div className="overflow-x-auto">
+    <div className={journal.tableScroll} role="region" aria-label="Sektorentwicklung nach Handelstag" tabIndex={0}>
       <table className="w-full min-w-[900px] border-collapse text-xs">
         <thead>
           <tr className="border-b border-[var(--border)] text-left uppercase text-[var(--muted)]">
-            <th className="py-3 pr-3">Sektor</th>
+            <th scope="col" data-journal-column className="py-3 pr-3">Sektor</th>
             {dates.map((date) => (
               <th key={date} className="px-2 py-3 text-center tabular-nums">
                 {date.slice(5)}
@@ -181,10 +186,10 @@ function SectorPerformanceTable({ points, view }: { points: SectorRankingPoint[]
             const first = points.find((point) => point.ticker === ticker);
             return (
               <tr key={ticker} className="border-b border-[var(--border)] last:border-0">
-                <td className="py-3 pr-3">
+                <th scope="row" data-journal-column className="py-3 pr-3 text-left font-normal">
                   <div className="font-medium text-[var(--text)]">{ticker}</div>
                   <div className="text-[var(--muted)]">{first?.name ?? ticker}</div>
-                </td>
+                </th>
                 {dates.map((date) => {
                   const item = lookup.get(`${date}:${ticker}`);
                   return (

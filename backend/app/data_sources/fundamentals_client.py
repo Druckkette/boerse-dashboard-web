@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from functools import lru_cache
+from app.data_sources.edgar_index import ticker_map
 from typing import Any
 
 import pandas as pd
@@ -85,10 +85,63 @@ class FundamentalEnrichment:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _complement_calendar_revenue(raw, sources, currency):
+    """Add only the missing prior-year Q1 from four matching Yahoo filings.
+
+    Revenue is additive. Never use this for EPS or for a stub fiscal year.
+    Keep the derived point out of the persisted provider observations.
+    """
+    import math
+    from decimal import Decimal
+    if not raw or currency in (None, "", "unknown") or any(
+        sources.get(key) != "yfinance" for key in ("TotalRevenue", "AnnualTotalRevenue")
+    ):
+        return raw, None
+    q, y = raw.get("TotalRevenue"), raw.get("AnnualTotalRevenue")
+    if not isinstance(q, pd.Series) or not isinstance(y, pd.Series) or len(q) < 6 or len(y) < 2:
+        return raw, None
+    year = q.index.max().year - 1
+    ends = list(pd.date_range(f"{year}-03-31", periods=7, freq="QE-DEC"))
+    if ends[0] in q.index or sorted(q.index)[-6:] != ends[1:]:
+        return raw, None
+    if sorted(y.index)[-2:] != [pd.Timestamp(year-1,12,31), ends[3]]:
+        return raw, None
+    values = [y[ends[3]], *(q[d] for d in ends[1:4])]
+    if any(not math.isfinite(float(v)) or float(v) < 0 for v in values):
+        return raw, None
+    prior = Decimal(str(values[0])) - sum(Decimal(str(v)) for v in values[1:])
+    if prior < 0:
+        return raw, None
+    expanded = q.copy()
+    expanded.loc[ends[0]] = float(prior)
+    return {**raw, "TotalRevenue": expanded.sort_index(ascending=False)}, {
+        "period": str(ends[0].date()), "source": "yfinance", "currency": currency,
+        "method": "annual_minus_q2_q3_q4", "value": float(prior),
+        "inputs": [float(x) for x in values],
+    }
+
+
+def alpha_additions(raw, extra):
+    """Match the actual merge, including its fiscal-date tolerance."""
+    merged = merge_quarterly_raw(raw, extra)
+    additions = {}
+    for key in ("TotalRevenue", "AnnualTotalRevenue", "NetIncome", "AnnualNetIncome"):
+        after = (merged or {}).get(key)
+        if not isinstance(after, pd.Series):
+            continue
+        before = (raw or {}).get(key)
+        old = set(before.index) if isinstance(before, pd.Series) else set()
+        added = sorted(day.date().isoformat() for day in set(after.index) - old)
+        if added:
+            additions[key] = added
+    return merged, additions
+
+
 def fetch_fundamental_enrichment(
     ticker: str,
     *,
     fmp_api_key: str = "",
+    alpha_api_key: str = "",
     sec_user_agent: str = "",
     timeout: int = 15,
     statements_only: bool = False,
@@ -124,6 +177,7 @@ def fetch_fundamental_enrichment(
     statement_currency = ((previous_metadata or {}).get("enrichment") or {}).get("statement_currency", "USD")
     has_known_currency = bool(raw) and statement_currency != "unknown"
     older_sec_report = False
+    verified_statement_quarter = ""
     needs_verified_fallback = False
     cached_periods = [str(item.get("fiscal_period") or "")
                       for key in ("eps_quarter_history", "revenue_quarter_history")
@@ -144,6 +198,8 @@ def fetch_fundamental_enrichment(
             raw = merge_quarterly_raw(sec_raw, raw)
             has_known_currency = has_known_currency or any(isinstance(value, pd.Series) for value in sec_raw.values())
             source = "sec_bulk_cache" if "bulk" in sec_note else "sec_companyfacts_live"
+            if not older_sec_report and not any(flag in sec_note for flag in ("rate_limited", "provider_error", "access_denied", "cache_stale")):
+                verified_statement_quarter = _matching_quarter_end(sec_raw)
             for key in sec_raw:
                 sources[key] = source
             sec_diagnostic = sec_raw.get("_sec_diagnostics") or {}
@@ -161,16 +217,22 @@ def fetch_fundamental_enrichment(
                     live_raw, live_note = fetch_quarterly_sec_companyfacts(clean, sec_user_agent,
                                                                            timeout=timeout, force_live=True)
                     notes.append(live_note)
-                    if live_raw:
+                    if live_raw and "sec_companyfacts_live" in live_note and f"currency={statement_currency}" in live_note:
+                        sec_note = live_note
+                        verified_statement_quarter = _matching_quarter_end(live_raw)
                         raw = merge_quarterly_raw(live_raw, raw)
                         for key in live_raw:
                             sources[key] = "sec_companyfacts_live"
-        if "live_rate_limited" in sec_note or "predecessor_rate_limited" in sec_note:
+        if "cache_stale" in sec_note:
+            reason_code = "archive_stale"
+        elif "live_rate_limited" in sec_note or "predecessor_rate_limited" in sec_note:
             reason_code = "provider_rate_limited"
         elif "live_provider_error" in sec_note:
             reason_code = "provider_error"
         elif not sec_raw and "rate_limited" in sec_note:
             reason_code = "provider_rate_limited"
+        elif "access_denied" in sec_note:
+            reason_code = "sec_access_denied"
         elif not sec_raw and any(marker in sec_note for marker in ("provider_error", "Timeout", "Verbindung", "Ungueltiges JSON")):
             reason_code = "provider_error"
         elif "unsupported_taxonomy" in sec_note:
@@ -192,9 +254,12 @@ def fetch_fundamental_enrichment(
                                 sec_diagnostics["forms_seen"])
         instrument_type = classify_instrument(sec_forms=classification_forms,
                                               previous_type=instrument_type)
-    # A throttled SEC read says nothing about the existence of history. Wait
-    # for its cooldown rather than launching additional provider traffic.
-    if (_needs_fmp_statement_data(raw, instrument_type) or needs_verified_fallback) and reason_code != "provider_rate_limited" and allow_fallbacks:
+    # A missing statement can be filled independently. Never revalidate an
+    # old, complete filing just because another provider is available.
+    sec_problem = reason_code if reason_code in {"provider_rate_limited","provider_error","sec_access_denied","archive_stale"} else ""
+    if sec_problem and raw and not _needs_fmp_statement_data(raw, instrument_type):
+        allow_fallbacks = False
+    if (_needs_fmp_statement_data(raw, instrument_type) or needs_verified_fallback) and allow_fallbacks:
         record_provider_event("fallback_used")
         fallback.append("yfinance")
         yf_raw, yf_note = fetch_yfinance_statement_history(clean)
@@ -216,6 +281,8 @@ def fetch_fundamental_enrichment(
             cached_latest = max(cached_periods, default="") if older_sec_report else ""
             if not cached_latest or _latest_period_label(yf_raw) >= cached_latest:
                 needs_verified_fallback = False
+            if yf_currency and _latest_period_label(yf_raw) >= max(cached_periods, default=""):
+                verified_statement_quarter = max(verified_statement_quarter, _matching_quarter_end(yf_raw))
             for key in yf_raw:
                 if older_sec_report:
                     sources[key] = "yfinance"
@@ -226,7 +293,7 @@ def fetch_fundamental_enrichment(
         elif not reason_code:
             reason_code = "waiting_yahoo_data"
 
-    if (_needs_fmp_statement_data(raw, instrument_type) or needs_verified_fallback) and fmp_api_key and reason_code != "provider_rate_limited" and allow_fallbacks:
+    if (_needs_fmp_statement_data(raw, instrument_type) or needs_verified_fallback) and fmp_api_key and allow_fallbacks:
         record_provider_event("fallback_used")
         fallback.append("fmp")
         fmp_raw, fmp_note = fetch_quarterly_fmp(clean, fmp_api_key, timeout=timeout, minimal=True,
@@ -247,6 +314,8 @@ def fetch_fundamental_enrichment(
             cached_latest = max(cached_periods, default="") if older_sec_report else ""
             if not cached_latest or _latest_period_label(fmp_raw) >= cached_latest:
                 needs_verified_fallback = False
+            if fmp_currency and _latest_period_label(fmp_raw) >= max(cached_periods, default=""):
+                verified_statement_quarter = max(verified_statement_quarter, _matching_quarter_end(fmp_raw))
             for key in fmp_raw:
                 if older_sec_report:
                     sources[key] = "fmp"
@@ -258,16 +327,61 @@ def fetch_fundamental_enrichment(
                 reason_code = "provider_error"
             elif reason_code != "unsupported_taxonomy":
                 reason_code = "waiting_fmp_fallback"
-        if "Rate Limited" in fmp_note:
+        if "HTTP 402" in fmp_note:
+            reason_code = "fmp_plan_restricted"
+        elif "Rate Limited" in fmp_note:
             reason_code = "provider_rate_limited"
 
+    alpha_periods = {}
+    prior_alpha = ((previous_metadata or {}).get("enrichment") or previous_metadata or {}).get("alpha_periods_added") or {}
+    prior_mixed = any(prior_alpha.get(k) for k in ("TotalRevenue", "AnnualTotalRevenue"))
+    for_check = raw if prior_mixed else _complement_calendar_revenue(raw, sources, statement_currency)[0]
+    if alpha_api_key and allow_fallbacks and instrument_type == "operating_company" and (
+        not raw or (has_known_currency and statement_currency != "unknown")
+    ) and (
+        _missing_fmp_fields_for_type(for_check, instrument_type) & {"TotalRevenue", "AnnualTotalRevenue", "NetIncome"}
+    ):
+        from app.data_sources.alpha_client import fetch_income
+        fallback.append("alpha_vantage")
+        extra, note = fetch_income(clean, alpha_api_key, timeout=timeout)
+        notes.append(note)
+        if extra and (not raw or (has_known_currency and extra["_statement_currency"] == statement_currency)):
+            statement_currency = extra["_statement_currency"]
+            raw, alpha_periods = alpha_additions(raw, extra)
+            if alpha_periods:
+                record_provider_event("alpha_supplement_count")
+            for key in alpha_periods:
+                sources.setdefault(key, "alpha_vantage")
+        elif extra:
+            notes.append("Alpha Vantage: Berichtswährung nicht eindeutig vergleichbar.")
+    verified_annual = (instrument_type == "foreign_private_issuer" and not needs_verified_fallback
+                       and not _needs_fmp_statement_data(raw, instrument_type) and bool(fallback))
+    if sec_problem and not (verified_statement_quarter or verified_annual) and reason_code != "fmp_plan_restricted":
+        reason_code = sec_problem
     if needs_verified_fallback:
         reason_code = reason_code or "older_report_data"
     elif not _needs_fmp_statement_data(raw, instrument_type) and not (
-        force_live_sec and reason_code in {"provider_rate_limited", "provider_error"}
+        (force_live_sec or not (verified_statement_quarter or verified_annual)) and reason_code in {"provider_rate_limited", "provider_error", "sec_access_denied", "archive_stale"}
     ):
         reason_code = ""
-    enrichment = compute_fundamental_enrichment(clean, raw, notes=notes)
+    # Do not infer a Yahoo-only quarter from mixed Alpha/Yahoo inputs.
+    for key, days in prior_alpha.items():
+        series = (raw or {}).get(key)
+        if isinstance(series, pd.Series) and isinstance(days, list):
+            retained = set(days) & {d.date().isoformat() for d in series.index}
+            if retained:
+                alpha_periods[key] = sorted(retained | set(alpha_periods.get(key, [])))
+    if {"TotalRevenue", "AnnualTotalRevenue"} & alpha_periods.keys():
+        expanded, derived = raw, None
+    else:
+        expanded, derived = _complement_calendar_revenue(raw, sources, statement_currency)
+    enrichment = compute_fundamental_enrichment(clean, expanded, notes=notes)
+    if derived:
+        enrichment.metadata["raw_series"]["TotalRevenue"].pop(derived["period"], None)
+        enrichment.metadata["revenue_derivation"] = derived
+        for point in enrichment.revenue_quarter_history:
+            if point.get("fiscal_period") == f"{int(derived['period'][:4])+1} Q1":
+                point["prior_source"] = derived["method"]
     metadata = {
         **enrichment.metadata,
         "data_sources": {
@@ -277,6 +391,8 @@ def fetch_fundamental_enrichment(
             "equity": sources.get("StockholdersEquity") or sources.get("AnnualStockholdersEquity"),
         },
         "fallbacks_used": fallback,
+        **({"alpha_periods_added": alpha_periods} if alpha_periods else {}),
+        "sec_problem": sec_problem,
         "fmp_requests_used": current_provider_usage().get("fmp_requests", 0),
         "statement_currency": statement_currency,
         "listing_date": enrichment.metadata.get("listing_date") or (previous_metadata or {}).get("listing_date") or
@@ -284,6 +400,7 @@ def fetch_fundamental_enrichment(
         "source_priority": list(SOURCE_PRIORITY["statements"]),
         "instrument_type": instrument_type,
         "statement_diagnostics": sec_diagnostics,
+        "verified_statement_quarter": verified_statement_quarter,
         "primary_cik": sec_diagnostics.get("primary_cik"),
         "predecessor_ciks": sec_diagnostics.get("predecessor_ciks", []),
         "sec_ciks": sec_diagnostics.get("sec_ciks", []),
@@ -291,7 +408,19 @@ def fetch_fundamental_enrichment(
         # when the older cached history itself is complete.
         "reason_code": reason_code,
     }
+    if "alpha_vantage" in sources.values():
+        enrichment = replace(enrichment, source=enrichment.source + "+alpha_vantage")
     return replace(enrichment, metadata=metadata)
+
+
+def _matching_quarter_end(raw: QuarterlyRaw) -> str:
+    ends = []
+    for key in ("DilutedEPS", "TotalRevenue"):
+        series = raw.get(key)
+        if not isinstance(series, pd.Series) or series.dropna().empty:
+            return ""
+        ends.append(pd.Timestamp(series.dropna().index.max()).date())
+    return ends[0].isoformat() if ends[0] == ends[1] else ""
 
 
 def fetch_quarterly_fmp(
@@ -339,14 +468,17 @@ def fetch_quarterly_fmp(
         except requests.exceptions.Timeout:
             errors.append(f"{label}: Timeout")
             continue
-        except requests.exceptions.ConnectionError as exc:
-            errors.append(f"{label}: Verbindung {str(exc)[:60]}")
+        except requests.exceptions.ConnectionError:
+            errors.append(f"{label}: Verbindung fehlgeschlagen")
             continue
 
         if response.status_code == 429:
             body = compact_fmp_response_body(response)
             errors.append(f"{label}: Rate Limited" + (f" ({body})" if body else ""))
             break
+        if response.status_code == 402:
+            errors.append(f"{label}: HTTP 402 (Tarifbeschränkung)")
+            continue
         if response.status_code in {401, 403}:
             body = compact_fmp_response_body(response)
             errors.append(f"{label}: Zugriff verweigert" + (f" ({body})" if body else ""))
@@ -380,7 +512,7 @@ def fetch_quarterly_fmp(
             errors.append(f"{label}: Keine verwertbaren Daten")
 
     if raw and any(isinstance(value, pd.Series) and not value.empty for value in raw.values()):
-        return raw, "FMP stable" + (" | Rate Limited" if any("Rate Limited" in error for error in errors) else "")
+        return raw, " | ".join(["FMP stable", *[e for e in errors if "HTTP 402" in e or "Rate Limited" in e]])
 
     return None, " | ".join(errors) if errors else "FMP: keine Quartalsdaten"
 
@@ -400,6 +532,8 @@ def fetch_quarterly_sec_companyfacts(
 
     try:
         mapped_cik = _sec_cik_map(user_agent.strip(), timeout).get(clean, "")
+        if not mapped_cik and clean not in SEC_SUCCESSORS:
+            mapped_cik = ticker_map(lambda: _fetch_directory(user_agent.strip(), timeout), clean).get(clean, "")
         relation = SEC_SUCCESSORS.get(clean)
         cik = relation["primary_cik"] if relation else mapped_cik
         if not cik:
@@ -609,8 +743,11 @@ def fetch_yfinance_statement_history(ticker: str) -> tuple[QuarterlyRaw | None, 
     return raw, "yfinance statements"
 
 
-@lru_cache(maxsize=4)
 def _sec_cik_map(user_agent: str, timeout: int) -> dict[str, str]:
+    return ticker_map(lambda: _fetch_directory(user_agent, timeout))
+
+
+def _fetch_directory(user_agent: str, timeout: int) -> dict[str, str]:
     response = sec_get("https://www.sec.gov/files/company_tickers.json", user_agent=user_agent, timeout=timeout)
     if response.status_code != 200:
         raise RuntimeError(f"SEC CIK HTTP {response.status_code}")
@@ -805,65 +942,40 @@ def annual_yoy_growth(raw: QuarterlyRaw, field: str) -> list[GrowthPoint]:
     if isinstance(annual_series, pd.Series):
         annual_points = _annual_yoy_from_series(annual_series)
     annual_points = _prefer_growth_history(annual_points, direct_growth_points)
+    if field == "eps":
+        return annual_points[:3]  # Annual EPS uses its own weighted average share count.
 
-    key = {"eps": "DilutedEPS", "revenue": "TotalRevenue"}.get(field)
-    series = raw.get(key or "")
-    if not isinstance(series, pd.Series):
+    # Calendar buckets are not fiscal years for non-December filers.
+    # Never displace a reported amount with a sum of quarters.
+    from app.domain.stocks.statement_quality import continuous, series as dated
+    reported = dated(raw, "AnnualTotalRevenue")
+    anchors = reported or dated(raw, "AnnualDilutedEPS") or dated(raw, "AnnualNetIncome")
+    if anchors and max(anchors).month != 12:
         return annual_points[:3]
-    values = pd.to_numeric(series, errors="coerce").dropna().sort_index(ascending=False)
-    if len(values) < 8:
-        return annual_points[:3]
-
-    buckets: dict[int, dict[int, float]] = {}
-    for index, value in values.items():
-        ts = pd.to_datetime(index, errors="coerce")
-        if pd.isna(ts):
+    by_year = {d.year: v for d, v in sorted(reported.items()) if d.month == 12}
+    quarterly = dated(raw, "TotalRevenue")
+    derived = {}
+    for year in {d.year for d in quarterly}:
+        if year in by_year:
             continue
-        buckets.setdefault(int(ts.year), {}).setdefault(int(ts.quarter), float(value))
-
-    annual_totals = {
-        year: round(sum(quarters.values()), 4)
-        for year, quarters in buckets.items()
-        if len(quarters) >= 4
-    }
-    if not annual_totals:
+        days = sorted((d for d in quarterly if d.year == year), reverse=True)
+        if (continuous(days) and [d.month for d in days] == [12, 9, 6, 3]
+                and all(d.day >= 20 for d in days)):
+            derived[year] = round(sum(quarterly[d] for d in days), 4)
+    if not derived:
         return annual_points[:3]
-
-    quarterly_derived_points: list[GrowthPoint] = []
-    for year in sorted(annual_totals.keys(), reverse=True)[:3]:
-        current = annual_totals[year]
-        previous = annual_totals.get(year - 1)
-        quarterly_derived_points.append(_growth_point(str(year), current, previous))
-    return _prefer_growth_history(annual_points, quarterly_derived_points)
+    combined = {**derived, **by_year}
+    points = [_growth_point(str(year), combined[year], combined.get(year - 1))
+              for year in sorted(combined, reverse=True)[:3]]
+    if reported and points and points[0].label == annual_points[0].label:
+        return points
+    return _prefer_growth_history(annual_points, points)
 
 
 def annual_roe_history(raw: QuarterlyRaw) -> list[GrowthPoint]:
-    income_series = raw.get("AnnualNetIncome")
-    equity_series = raw.get("AnnualStockholdersEquity")
-    if not isinstance(income_series, pd.Series):
-        income_series = _annual_total_from_quarterly(raw.get("NetIncome"))
-    if not isinstance(equity_series, pd.Series):
-        equity_series = raw.get("StockholdersEquity")
-    if not isinstance(income_series, pd.Series) or not isinstance(equity_series, pd.Series):
-        return []
-
-    income_by_year = _year_value_map(income_series)
-    equity_by_year = _year_value_map(equity_series)
-    points: list[GrowthPoint] = []
-    for year in sorted(income_by_year.keys() & equity_by_year.keys(), reverse=True)[:5]:
-        income = income_by_year.get(year)
-        equity = equity_by_year.get(year)
-        if income is None or equity in (None, 0):
-            points.append(GrowthPoint(str(year), None, "missing_equity", income, equity))
-            continue
-        prior_equity = equity_by_year.get(year - 1)
-        denominator = (equity + prior_equity) / 2 if prior_equity is not None else equity
-        if denominator == 0:
-            points.append(GrowthPoint(str(year), None, "missing_equity", income, denominator))
-            continue
-        points.append(GrowthPoint(str(year), round(float(income / denominator * 100), 1), None,
-                                  income, denominator))
-    return points
+    from app.domain.stocks.statement_quality import annual_rows
+    return [GrowthPoint(row["fiscal_year"], row["roe_pct"], row["flag"], row["net_income"],
+                        row["shareholders_equity"]) for row in annual_rows(raw)]
 
 
 def _annual_yoy_from_series(series: pd.Series) -> list[GrowthPoint]:
@@ -1262,6 +1374,10 @@ def _extract_sec_derived_q4_series(
     concepts: list[str],
     unit_keys: list[str],
 ) -> pd.Series | None:
+    # Per-share denominators can differ across reporting periods. Only
+    # additive flows can be reconstructed by subtracting the first nine months.
+    if any("/" in unit for unit in unit_keys) or any("pershare" in c.lower() for c in concepts):
+        return None
     by_end: dict[pd.Timestamp, tuple[pd.Timestamp, float]] = {}
     for concept in concepts:
         units = ((facts.get(concept) or {}).get("units") or {})
@@ -1439,30 +1555,13 @@ def _trailing_sum(value: Any, *, periods: int) -> float | None:
 
 
 def _roe_pct(raw: QuarterlyRaw) -> float | None:
-    ttm_income = _trailing_sum(raw.get("NetIncome"), periods=4)
-    equity = raw.get("StockholdersEquity")
-    if not isinstance(equity, pd.Series):
-        equity = raw.get("AnnualStockholdersEquity")
-    if ttm_income is None or not isinstance(equity, pd.Series):
-        return None
-    equity_series = pd.to_numeric(equity, errors="coerce").dropna().sort_index(ascending=False)
-    if equity_series.empty:
-        return None
-    latest = float(equity_series.iloc[0])
-    one_year_ago = equity_series[(equity_series.index <= equity_series.index[0] - pd.Timedelta(days=330))
-                                 & (equity_series.index >= equity_series.index[0] - pd.Timedelta(days=400))]
-    denominator = (latest + float(one_year_ago.iloc[0])) / 2 if not one_year_ago.empty else latest
-    if denominator == 0:
-        return None
-    return round(float(ttm_income / denominator * 100), 1)
+    from app.domain.stocks.statement_quality import ratios
+    return ratios(raw)[0]
 
 
 def _profit_margin_pct(raw: QuarterlyRaw) -> float | None:
-    ttm_income = _trailing_sum(raw.get("NetIncome"), periods=4)
-    ttm_revenue = _trailing_sum(raw.get("TotalRevenue"), periods=4)
-    if ttm_income is None or ttm_revenue in (None, 0):
-        return None
-    return round(float(ttm_income / ttm_revenue * 100), 1)
+    from app.domain.stocks.statement_quality import ratios
+    return ratios(raw)[1]
 
 
 def _latest_period_label(raw: QuarterlyRaw) -> str:

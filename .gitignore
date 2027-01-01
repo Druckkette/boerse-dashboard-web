@@ -29,3 +29,9 @@ frontend/playwright-report/
 infra/.env.*.before-*
 /output/
 /industry_group_analysis/
+
+# Local deployment records and private comparison notes
+/docs/*-release-20*.json
+/docs/relative-strength-ibd-recherche-20261117.md
+/infra/members/*.env
+/infra/mini/*.env

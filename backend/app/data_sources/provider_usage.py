@@ -13,7 +13,10 @@ METRICS = (
     "sec_requests", "sec_bulk_downloads", "sec_429_count", "yahoo_requests",
     "fmp_requests", "fmp_429_count", "cache_hits", "fallback_used",
     "avoided_sec_requests", "avoided_yahoo_fallbacks", "avoided_fmp_fallbacks",
-    "instrument_type_skipped",
+    "instrument_type_skipped", "sec_403_count", "fmp_402_count", "fmp_plan_skips",
+    "sec_responses", "sec_ok", "fmp_responses", "fmp_ok", "yahoo_batches", "yahoo_nonempty",
+    "alpha_measured", "alpha_valid_count", "alpha_supplement_count", "alpaca_requests", "alpaca_valid_count",
+    "alpha_requests", "alpha_429_count", "alpha_access_count", "alpha_invalid_count",
 )
 _current: ContextVar[Counter | None] = ContextVar("provider_usage", default=None)
 
@@ -63,3 +66,18 @@ def usage_today() -> dict[str, int]:
 
 def current_provider_usage() -> dict[str, int]:
     return dict(_current.get() or {})
+
+
+def reserve_call(client, provider, limit):
+    """Count outbound attempts atomically, across all processes (UTC day)."""
+    metric = provider + "_requests"
+    key = f"provider-usage:{datetime.now(UTC):%Y%m%d}:{metric}"
+    allowed = client.eval("""
+        if tonumber(redis.call('GET',KEYS[1]) or 0) >= tonumber(ARGV[1]) then return 0 end
+        redis.call('INCR',KEYS[1])
+        redis.call('EXPIRE',KEYS[1],691200)
+        return 1
+    """, 1, key, limit)
+    if allowed and _current.get() is not None:
+        _current.get()[metric] += 1
+    return bool(allowed)

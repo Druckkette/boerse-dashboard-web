@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -93,7 +95,7 @@ export function Calendar() {
         {query.data?.rows.map((row) => (
           <article key={row.id} className="space-y-2 rounded-xl border p-4">
             <div className="flex flex-wrap justify-between gap-2">
-              <h3 className="font-semibold">{row.title}</h3>
+              <h3 className="font-semibold"><GlossaryLabel text={row.title} /></h3>
               <time className="font-semibold" dateTime={row.date}>
                 {new Date(`${row.date}T12:00:00`).toLocaleDateString("de-DE")}
               </time>

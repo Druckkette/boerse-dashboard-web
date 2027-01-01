@@ -47,9 +47,13 @@ def cached_price_beta(ticker: str, *, min_returns: int = 90) -> float | None:
     stock = closes(bars.get(ticker, []))
     market = closes(bars.get("SPY", []))
     days = sorted(stock.keys() & market.keys())[-253:]
+    # A distant suspension need not discard a complete, continuous recent sample.
+    # Never compute a return across an interruption.
+    for i in range(len(days)-1, 0, -1):
+        if (days[i]-days[i-1]).days > 10:
+            days = days[i:]
+            break
     if len(days) < min_returns + 1 or days[-1] < date.today() - timedelta(days=14):
-        return None
-    if any((day - previous).days > 10 for previous, day in zip(days, days[1:])):
         return None
     x = [market[day] / market[previous] - 1 for previous, day in zip(days, days[1:])]
     y = [stock[day] / stock[previous] - 1 for previous, day in zip(days, days[1:])]
@@ -66,11 +70,45 @@ def cached_price_beta(ticker: str, *, min_returns: int = 90) -> float | None:
     return round(beta, 4) if isfinite(beta) and abs(beta) <= 10 else None
 
 
+def prior_filing_confirmation(previous, metadata, payload):
+    """Reuse a filing check only for exactly the same observations and filing."""
+    old = (previous or {}).get("enrichment") or {}
+    proof = old.get("filing_confirmation") or {}
+    ends = metadata.get("report_ends") or {}
+    series = metadata.get("raw_series") or {}
+    period = proof.get("day")
+    if not period or not proof.get("accession") or not (payload.get("filing") or "").endswith("/"+proof["accession"]+".txt"):
+        return None
+    if proof.get("cik") != (previous or {}).get("primary_cik") or proof.get("currency") != metadata.get("statement_currency"):
+        return None
+    for name,value in (("DilutedEPS","eps"),("TotalRevenue","revenue")):
+        if ends.get(name)!=period or (series.get(name) or {}).get(period)!=proof.get(value):
+            return None
+    return proof
+
+
+def comparable_periods(metadata: dict, kind: str) -> bool:
+    """Require matching, non-future report dates for each applicable pair."""
+    ends = metadata.get("report_ends") or {}
+    for prefix, max_age in (("Annual", 500), ("", 150)):
+        if not prefix and kind == "foreign_private_issuer":
+            continue
+        try:
+            end = date.fromisoformat(ends[prefix + "DilutedEPS"])
+            if end != date.fromisoformat(ends[prefix + "TotalRevenue"]):
+                return False
+        except (KeyError, TypeError, ValueError):
+            return False
+        if not 0 <= (date.today() - end).days <= max_age:
+            return False
+    return True
+
+
 def expected_report_arrived(enrichment, payload: dict) -> bool:
     target = payload.get("expected_period")
     if target:
         ends = enrichment.metadata.get("report_ends", {})
-        keys = (("AnnualDilutedEPS", "AnnualTotalRevenue") if payload.get("form") in {"20-F", "40-F"}
+        keys = (("AnnualDilutedEPS", "AnnualTotalRevenue") if payload.get("annual_target") or payload.get("form") in {"20-F", "40-F"}
                 else ("DilutedEPS", "TotalRevenue"))
         return all(ends.get(key, "") >= target for key in keys)
     # An older index hit has already had a chance to enter the newer bulk
@@ -110,7 +148,7 @@ def content_revision(row) -> str:
 def history_gap_reason(metadata: dict, missing: list[str], provider_reason: str = "") -> str:
     if provider_reason in {"provider_rate_limited", "rate_limited"}:
         return "provider_rate_limited"
-    if provider_reason in {"provider_error", "waiting_sec_data", "waiting_yahoo_data", "waiting_fmp_fallback"}:
+    if provider_reason in {"archive_stale", "fmp_plan_restricted", "sec_access_denied", "provider_error", "waiting_sec_data", "waiting_yahoo_data", "waiting_fmp_fallback"}:
         return provider_reason
     kind = metadata.get("instrument_type", "unknown")
     if inapplicable_reason(kind):
@@ -160,7 +198,7 @@ def refresh_report_group(ticker: str, group: str, payload: dict) -> dict:
     previous = fundamentals.get_latest_fundamentals(ticker)
     if group == "beta":
         if previous is None:
-            return {"complete": False, "changed": False, "reason": "Zuerst Statement-Snapshot aufbauen."}
+            return {"complete": False, "changed": False, "reason_code": "awaiting_snapshot", "reason": "Zuerst Statement-Snapshot aufbauen."}
         previous_bad_local_beta = (
             previous.beta is not None
             and ((previous.metadata_json or {}).get("data_sources") or {}).get("beta") == "local_price_cache"
@@ -232,6 +270,7 @@ def refresh_report_group(ticker: str, group: str, payload: dict) -> dict:
     settings = get_settings()
     enrichment = fetch_fundamental_enrichment(
         ticker, fmp_api_key=get_runtime_config_value("FMP_API_KEY") or settings.fmp_api_key,
+        alpha_api_key=get_runtime_config_value("ALPHA_VANTAGE_API_KEY"),
         sec_user_agent=get_runtime_config_value("SEC_USER_AGENT") or settings.sec_user_agent,
         statements_only=True,
         previous_metadata={**previous_metadata, "instrument_type": kind},
@@ -271,10 +310,25 @@ def refresh_report_group(ticker: str, group: str, payload: dict) -> dict:
                                                       profile_metadata.get("ipo_date"))
     target = payload.get("expected_period")
     expected_arrived = expected_report_arrived(enrichment, payload)
+    proof = prior_filing_confirmation(previous_metadata,enrichment_metadata,payload)
+    if proof and proof.get("cik") == values["metadata_json"].get("primary_cik"):
+        enrichment_metadata = {**enrichment_metadata, "filing_confirmation":proof,
+                               "verified_statement_quarter":proof["day"]}
+        values["metadata_json"]["enrichment"] = enrichment_metadata
+    # A refused optional provider is not evidence that verified reports are missing.
+    if (enrichment_metadata.get("reason_code") == "fmp_plan_restricted"
+            and not enrichment_metadata.get("sec_problem")
+            and expected_arrived and comparable_periods(enrichment_metadata, actual_kind)
+            and not fundamentals._missing_required_history_keys(values["metadata_json"])
+            and enrichment_metadata.get("verified_statement_quarter")
+            and enrichment_metadata["verified_statement_quarter"] == enrichment_metadata["report_ends"].get("DilutedEPS")):
+        enrichment_metadata = {**enrichment_metadata, "reason_code": "", "optional_provider_issue": "fmp_plan_restricted"}
+        values["metadata_json"]["enrichment"] = enrichment_metadata
     complete = (not fundamentals._missing_required_history_keys(values["metadata_json"]) and expected_arrived
-                and enrichment_metadata.get("reason_code") not in {"provider_rate_limited", "provider_error", "older_report_data"})
+                and enrichment_metadata.get("reason_code") not in {"provider_error", "provider_rate_limited", "older_report_data", "sec_access_denied", "fmp_plan_restricted", "archive_stale"})
     missing = fundamentals._missing_required_history_keys(values["metadata_json"])
-    reason_code = ("older_report_data" if enrichment_metadata.get("reason_code") == "older_report_data" else
+    reason_code = (enrichment_metadata["reason_code"] if enrichment_metadata.get("reason_code") in {"sec_access_denied", "fmp_plan_restricted", "archive_stale"} else
+                   "older_report_data" if enrichment_metadata.get("reason_code") == "older_report_data" else
                    "provider_rate_limited" if enrichment_metadata.get("reason_code") == "provider_rate_limited" else
                    "provider_error" if enrichment_metadata.get("reason_code") == "provider_error" else
                    "waiting_sec_data" if not expected_arrived else
@@ -289,8 +343,10 @@ def refresh_report_group(ticker: str, group: str, payload: dict) -> dict:
         "status": "current" if complete else "waiting_source",
         "reason_code": reason_code,
     }
-    if not complete and previous:
-        # Failed/partial attempts are diagnostics, not a new verified data date.
+    verified_quarter = enrichment_metadata.get("verified_statement_quarter")
+    verified_current = bool(verified_quarter and expected_arrived and (not target or verified_quarter >= target))
+    if not complete and previous and not verified_current:
+        # A partial check can advance the date only with independent current-quarter evidence.
         values["as_of"] = previous.as_of
     row = fundamentals.upsert_fundamentals(fundamentals.FundamentalSnapshotWrite(**values))
     return {"complete": complete, "changed": previous is None or content_revision(previous) != content_revision(row),

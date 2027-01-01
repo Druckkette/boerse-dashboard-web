@@ -1,3 +1,5 @@
+
+import { GlossaryLabel, GlossaryText } from "@/components/ui/explanation";
 import { Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -207,7 +209,7 @@ export function SellRuleSetupEditor({ setup, onChange }: {
 function RuleSetupGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="rounded border border-[#e3e8ef] bg-[#f9fbfd] p-3">
-      <h3 className="mb-3 text-sm font-semibold">{title}</h3>
+      <h3 className="mb-3 text-sm font-semibold"><GlossaryLabel text={title} /></h3>
       <div className="space-y-3">{children}</div>
     </div>
   );
@@ -228,7 +230,7 @@ function UnitValueRow({
 }) {
   return (
     <div className="grid gap-2 sm:grid-cols-[1fr_86px_92px]">
-      <div className="rounded border border-[#d8e1ea] bg-white px-3 py-2 text-sm text-[#687386]">{label}</div>
+      <div className="rounded border border-[#d8e1ea] bg-white px-3 py-2 text-sm text-[#687386]"><GlossaryLabel text={label} /></div>
       <select
         aria-label={`${label} Einheit`}
         className="rounded border border-[#d8e1ea] bg-white px-2 py-2 text-sm"
@@ -263,7 +265,7 @@ function SetupNumber({
 }) {
   return (
     <label className="block text-xs text-[#687386]">
-      {label}
+      <GlossaryLabel text={label} />
       <input
         className="mt-1 w-full rounded border border-[#d8e1ea] bg-white px-2 py-2 text-sm text-[#172033]"
         min={label.includes("Tranche") ? 0 : /Tage|Wochen|Fenster|Anzahl/.test(label) ? 1 : 0.1}
@@ -400,11 +402,11 @@ function StrategySpecificSetup({
           <div className="grid gap-2 sm:grid-cols-3">
             <div className="space-y-2">
               <SetupNumber label="Quick · Kerntranche %" value={first} onChange={(value) => updateSellSetup({ rs_ema_first_pct: value })} />
-              <p className="text-sm text-[#687386]">Tagesschluss unter RS-21-EMA: Zielverkauf insgesamt {100 - core + first} %. Dabei wird auch ein noch vorhandener flexibler Anteil abgebaut.</p>
+              <p className="text-sm text-[#687386]"><GlossaryText text={"Tagesschluss unter RS-21-EMA: Zielverkauf insgesamt "} />{100 - core + first} %. Dabei wird auch ein noch vorhandener flexibler Anteil abgebaut.</p>
             </div>
             <div className="space-y-2">
               <SetupNumber label="Quicksand · Kerntranche %" value={second} onChange={(value) => updateSellSetup({ rs_ema_second_pct: value })} />
-              <p className="text-sm text-[#687386]">Tagesschluss unter RS-34-EMA: Zielverkauf insgesamt {100 - core + first + second} %, auch wenn Quick übersprungen wurde.</p>
+              <p className="text-sm text-[#687386]"><GlossaryText text={"Tagesschluss unter RS-34-EMA: Zielverkauf insgesamt "} />{100 - core + first + second} %, auch wenn Quick übersprungen wurde.</p>
             </div>
             <ReadOnlySetupTile label="Grateful Dead · Restposition" value={`${Math.max(0, core - first - second)} % geplant`} detail="Tagesschluss unter RS-50-EMA: gesamte verbleibende Position verkaufen. Treffen mehrere Stufen zusammen, gilt das höchste Verkaufsziel; die Ziele werden nicht addiert." />
           </div>
@@ -422,15 +424,15 @@ function StrategySpecificSetup({
           <div className="grid gap-2 sm:grid-cols-3">
             <div className="space-y-2">
               <SetupNumber label="1. Tranche %" value={setupNumber("rs_tranche_1_pct", 25)} onChange={(value) => updateSellSetup({ rs_tranche_1_pct: value, rs_tranche_3_pct: Math.max(0, 100 - value - setupNumber("rs_tranche_2_pct", 25)) })} />
-              <p className="text-sm text-[#687386]">Erster Tagesschluss unter dem 21-Tage-SMA der RS-Linie.</p>
+              <p className="text-sm text-[#687386]"><GlossaryText text={"Erster Tagesschluss unter dem 21-Tage-SMA der RS-Linie."} /></p>
             </div>
             <div className="space-y-2">
               <SetupNumber label="2. Tranche %" value={setupNumber("rs_tranche_2_pct", 25)} onChange={(value) => updateSellSetup({ rs_tranche_2_pct: value, rs_tranche_3_pct: Math.max(0, 100 - setupNumber("rs_tranche_1_pct", 25) - value) })} />
-              <p className="text-sm text-[#687386]">Drei Tagesschlüsse in Folge unter dem 21-Tage-SMA. Der erste Bruchtag zählt mit.</p>
+              <p className="text-sm text-[#687386]"><GlossaryText text={"Drei Tagesschlüsse in Folge unter dem 21-Tage-SMA. Der erste Bruchtag zählt mit."} /></p>
             </div>
             <ReadOnlySetupTile label="3. Tranche · Restposition" value={`${Math.max(0, 100 - setupNumber("rs_tranche_1_pct", 25) - setupNumber("rs_tranche_2_pct", 25))} % geplant`} detail="Tagesschluss unter dem 50-Tage-SMA der RS-Linie: gesamte verbleibende Position verkaufen, auch wenn frühere Stufen übersprungen wurden." />
           </div>
-          {setupNumber("rs_tranche_1_pct", 25) + setupNumber("rs_tranche_2_pct", 25) > 100 && <p role="alert" className="text-sm text-rose-700">Die ersten beiden RS-Tranchen dürfen zusammen höchstens 100 % ergeben.</p>}
+          {setupNumber("rs_tranche_1_pct", 25) + setupNumber("rs_tranche_2_pct", 25) > 100 && <p role="alert" className="text-sm text-rose-700"><GlossaryText text={"Die ersten beiden RS-Tranchen dürfen zusammen höchstens 100 % ergeben."} /></p>}
         </RuleSetupGroup>
       </div>
     );
@@ -510,7 +512,7 @@ function StrategySpecificSetup({
 function ReadOnlySetupTile({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="rounded border border-[#d8e1ea] bg-white p-3">
-      <div className="text-xs uppercase text-[#687386]">{label}</div>
+      <div className="text-xs uppercase text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className="mt-2 text-lg font-semibold tabular-nums">{value}</div>
       <div className="mt-1 text-xs leading-5 text-[#687386]">{detail}</div>
     </div>

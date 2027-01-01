@@ -22,7 +22,7 @@ _zip_lock = Lock()
 
 
 @lru_cache(maxsize=2)
-def _opened_archive(path: str, modified_ns: int) -> zipfile.ZipFile:
+def _opened_archive(path: str, inode: int, modified_ns: int) -> zipfile.ZipFile:
     return zipfile.ZipFile(path)
 
 
@@ -106,20 +106,29 @@ def load_companyfacts(cik: str, user_agent: str, *, timeout: int = 15,
     if archive.is_file():
         try:
             with _zip_lock:
-                data = _opened_archive(str(archive), archive.stat().st_mtime_ns)
+                stat = archive.stat()
+                data = _opened_archive(str(archive), stat.st_ino, stat.st_mtime_ns)
                 cached = json.loads(data.read(member))
             record_provider_event("cache_hits")
         except (KeyError, OSError, ValueError, zipfile.BadZipFile):
             pass
     if cached is not None and not force_live:
-        return cached, "sec_bulk_cache"
+        status = bulk_status()
+        try:
+            age = datetime.now(UTC) - datetime.fromisoformat(status.get("fetched_at",""))
+        except (ValueError,TypeError):
+            age = timedelta.max
+        return cached, "sec_bulk_cache" if age <= timedelta(hours=36) else "sec_bulk_cache_stale"
     try:
         response = sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/{member}",
                            user_agent=user_agent, timeout=timeout)
         response.raise_for_status()
-        return response.json(), "sec_companyfacts_live"
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("facts"), dict):
+            raise ValueError("Keine SEC-Finanzdaten.")
+        return payload, "sec_companyfacts_live"
     except Exception as exc:
         if cached is not None:
-            return cached, ("sec_bulk_cache_live_rate_limited" if getattr(exc, "reason_code", "") == "rate_limited"
-                            else "sec_bulk_cache_live_provider_error")
+            code = getattr(exc, "reason_code", "")
+            return cached, "sec_bulk_cache_live_" + (code if code in {"rate_limited","access_denied"} else "provider_error")
         raise

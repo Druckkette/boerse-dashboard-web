@@ -18,7 +18,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-ALGORITHM_VERSION = "chapter-4.2-v4"
+ALGORITHM_VERSION = "chapter-4.2-v5"
 PatternKind = Literal[
     "cup_with_handle", "cup_without_handle", "double_bottom", "high_tight_flag", "box"
 ]
@@ -203,6 +203,20 @@ def _anchors(bars: list[Bar]) -> list[tuple[int, int]]:
     return anchors
 
 
+def _pointed_v_error(x: np.ndarray, smooth: np.ndarray, width: float) -> float:
+    """Best continuous V on the interior, independent of any single noisy low."""
+    # A broken line is a linear trend plus a multiple of |x - turning point|.
+    # Remove the trend from both sides once, then fit every hinge in parallel.
+    turns = x[np.abs(x) <= 0.8]
+    hinges = np.abs(x - turns[:, None])
+    hinges -= hinges.mean(axis=1, keepdims=True)
+    hinges -= ((hinges @ x) / (x @ x))[:, None] * x
+    residual = smooth - smooth.mean() - (smooth @ x) / (x @ x) * x
+    projections = (hinges @ residual) / np.linalg.norm(hinges, axis=1)
+    error_sq = max(0.0, residual @ residual - max(0.0, projections.max()) ** 2)
+    return float(np.sqrt(error_sq / len(x)) / width)
+
+
 def _cup_shape(
     values: np.ndarray, width: float, p: PatternParameters, *, wick_position: float
 ) -> list[str] | None:
@@ -270,6 +284,14 @@ def _cup_shape(
         )
     roughness = float(np.median(np.abs(np.diff(values, n=2))) / width)
     if roughness > p.cup_max_shape_error:
+        # Scattered visits do not establish a broad floor. For a sustained
+        # floor allow ambiguity, but reject a clearly superior V fit.
+        runs = np.split(floor, np.flatnonzero(np.diff(floor) > 1) + 1)
+        sustained_floor = max(map(len, runs)) / len(smooth)
+        pointed_error = _pointed_v_error(x, smooth, width)
+        threshold = 0.75 if sustained_floor >= 0.30 else 1.0
+        if pointed_error < shape_error * threshold:
+            return None
         warnings.append("Unruhiger Kursverlauf: U-/V-Abgrenzung unsicher; Form visuell prüfen.")
     return warnings
 
@@ -298,7 +320,8 @@ def detect_patterns(
         observed_on: int | None = None,
     ):
         segment = bars[s : end + 1]
-        depth = (1 - min(b.low for b in segment) / bars[s].high) * 100
+        reference = pivot if kind in {"box", "high_tight_flag"} else bars[s].high
+        depth = (1 - min(b.low for b in segment) / reference) * 100
         detected = max(end, observed_on if observed_on is not None else end)
         # Weekly anchor validation consumes its entire first red week.
         first_week_end = base
@@ -357,6 +380,9 @@ def detect_patterns(
                 (bars[s].high + min(b.low for b in segment)) / 2,
             )
         for i in range(detected, len(bars)):
+            if (bars[i].date - bars[detected].date).days > 35:
+                pattern.status = "expired"
+                break
             if bars[i].low < floor:
                 pattern.status = "invalidated"
                 pattern.warnings.append(
@@ -378,9 +404,7 @@ def detect_patterns(
                     else "unconfirmed_breakout"
                 )
                 break
-            if (kind == "cup_with_handle" and i > geometry[2][0] + p.handle_max_days) or (
-                bars[i].date - bars[detected].date
-            ).days > 35:
+            if kind == "cup_with_handle" and i > geometry[2][0] + p.handle_max_days:
                 pattern.status = "expired"
                 break
         candidates.append(pattern)
@@ -404,26 +428,27 @@ def detect_patterns(
                 "box" not in emitted
                 and closes[e] <= peak
                 and days >= p.box_min_weeks * 7
-                and 1 <= depth <= p.box_max_depth_pct
+                and depth <= p.box_max_depth_pct
             ):
-                span = float(highs[s : e + 1].max() - lows[s : e + 1].min())
+                ceiling = float(highs[s : e + 1].max())
+                span = ceiling - lows[bottom]
                 band = 0.22 * span
-                tops = np.where(highs[s : e + 1] >= highs[s : e + 1].max() - band)[0]
-                floors = np.where(lows[s : e + 1] <= lows[s : e + 1].min() + band)[0]
+                tops = np.where(highs[s : e + 1] >= ceiling - band)[0]
+                floors = np.where(lows[s : e + 1] <= lows[bottom] + band)[0]
                 drift = abs(
                     float(np.polyfit(np.arange(e - s + 1), closes[s : e + 1], 1)[0]) * (e - s)
                 )
                 third = max(3, len(segment) // 3)
                 vr = _ratio(segment[:third], segment[-third:])
                 if (
-                    len(tops) > 1
+                    1 <= 100 * span / ceiling <= p.box_max_depth_pct
+                    and len(tops) > 1
                     and tops[-1] - tops[0] >= 10
                     and len(floors) > 1
                     and floors[-1] - floors[0] >= 10
                     and drift <= span * 0.35
                     and _volume_ok(vr, p)
                 ):
-                    ceiling = float(highs[s : e + 1].max())
                     emit(
                         "box",
                         s,
@@ -675,30 +700,35 @@ def detect_patterns(
             )
 
         # High Tight Flag: the mast is distinct from the flag and uses 4–8 calendar weeks.
-        for origin in range(max(0, s - 42), max(0, s - 18)):
+        # Search the first observable flag before breaking ties by mast
+        # origin. Later dry-up against a different mast must not rewrite it.
+        masts = []
+        for origin in range(max(0, s - 42), s):
             mast_days = (bars[s].date - bars[origin].date).days
             gain = (peak / bars[origin].close - 1) * 100
-            if not 28 <= mast_days <= 56 or not p.flag_min_gain_pct <= gain <= p.flag_max_gain_pct:
+            if 28 <= mast_days <= 56 and p.flag_min_gain_pct <= gain <= p.flag_max_gain_pct:
+                masts.append((origin, gain))
+        if not masts:
+            continue
+        for e in range(base + 10, min(stop, base + 26)):
+            days = (bars[e].date - bars[base].date).days + 1
+            if not 21 <= days <= 35 or closes[e] < peak * 0.9:
                 continue
-            for e in range(base + 10, min(stop, base + 26)):
-                days = (bars[e].date - bars[base].date).days + 1
-                flag = bars[s : e + 1]
-                d = (1 - min(b.low for b in flag) / peak) * 100
-                vr = _ratio(bars[origin : s + 1], bars[base : e + 1])
-                if (
-                    21 <= days <= 35
-                    and p.flag_min_depth_pct <= d <= p.flag_max_depth_pct
-                    and max(b.high for b in flag) <= peak * 1.005
-                    and closes[e] >= peak * 0.9
-                    and _volume_ok(vr, p, p.flag_volume_ratio)
-                ):
+            flag = bars[s : e + 1]
+            ceiling = float(max(b.high for b in flag))
+            d = (1 - min(b.low for b in flag) / ceiling) * 100
+            if ceiling > peak * 1.005 or not p.flag_min_depth_pct <= d <= p.flag_max_depth_pct:
+                continue
+            for origin, gain in masts:
+                vr = _ratio(bars[origin : s + 1], bars[max(s + 1, base) : e + 1])
+                if _volume_ok(vr, p, p.flag_volume_ratio):
                     lo = s + int(np.argmin(lows[s : e + 1]))
                     emit(
                         "high_tight_flag",
                         s,
                         base,
                         e,
-                        float(max(b.high for b in flag)),
+                        ceiling,
                         [
                             (origin, closes[origin], "Mastbeginn"),
                             (s, peak, "Mast / Flaggenhoch"),

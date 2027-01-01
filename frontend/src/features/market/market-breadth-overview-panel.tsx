@@ -1,15 +1,28 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
 
-import { useQuery } from "@tanstack/react-query";
+
+import { useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMember } from "@/components/member";
+import { useBetaMode } from "@/components/beta-mode-provider";
 import { ChevronDown, RotateCw } from "lucide-react";
-import { StatusChip } from "@/components/ui/status-chip";
 import { api } from "@/lib/api/client";
 import { formatPercent } from "@/lib/format";
-import type { MarketBreadthSignal, Tone } from "@/lib/types/api";
-import { labelForStatus, toneForStatus } from "./data-status";
+import type { Job, MarketBreadthSignal, Tone } from "@/lib/types/api";
+import { labelForStatus } from "./data-status";
+import { marketDate } from "./market-journal-presentation";
+import styles from "./market-journal.module.css";
 import { useMarketRefetchInterval } from "./query-timing";
 
+function jobIsRunning(job?: Job) {
+  return job?.status === "queued" || job?.status === "running";
+}
+
 export function MarketBreadthOverviewPanel({ ticker = "^GSPC" }: { ticker?: string }) {
+  const member = useMember();
+  const beta = useBetaMode() || !!member;
+  const queryClient = useQueryClient();
   const refetchInterval = useMarketRefetchInterval();
   const query = useQuery({
     queryKey: ["market-breadth-overview", ticker],
@@ -17,51 +30,111 @@ export function MarketBreadthOverviewPanel({ ticker = "^GSPC" }: { ticker?: stri
     staleTime: 60_000,
     refetchInterval: refetchInterval
   });
-  if (query.isLoading) return <section className="rounded-[12px] border border-[#e3e8ef] bg-white p-4 text-sm text-[#687386]">Marktbreite lädt...</section>;
-  if (query.error || !query.data) return <section className="rounded-[12px] border border-[#f0b9b5] bg-[#fff0ef] p-4 text-sm font-medium text-[#c2413b]">Marktbreite ist aktuell nicht erreichbar.</section>;
+  const refresh = useMutation({
+    mutationFn: () => api.startJob({ type: "smart_refresh_market_data", payload: { scope: "market_breadth", source: "market_breadth" } })
+  });
+  const jobId = refresh.data?.job_id;
+  const progress = useQuery({
+    queryKey: ["market-breadth-job", jobId],
+    queryFn: () => api.jobProgress(jobId!),
+    initialData: refresh.data,
+    enabled: Boolean(jobId),
+    refetchInterval: query => jobIsRunning(query.state.data) ? 1800 : false,
+  });
+  const job = progress.data;
+  const running = jobIsRunning(job);
+  const published = job?.result.breadth_snapshot_date;
+  const waitReason = job?.result.breadth_wait_reason;
+  useEffect(() => {
+    if (jobId && job?.status === "done") {
+      void queryClient.invalidateQueries({ queryKey: ["market-breadth-overview"] });
+    }
+  }, [jobId, job?.status, queryClient]);
+
+  if (!query.data) return <p className={styles.signalEmpty} role="status">
+    {query.isLoading ? "Marktbreite lädt …" : "Marktbreite ist aktuell nicht erreichbar."}
+  </p>;
   const data = query.data;
-  return <section className="overflow-hidden rounded-[14px] border border-[#e3e8ef] bg-white shadow-[0_5px_18px_rgba(15,23,42,0.05)]">
-    <div className="flex flex-col gap-3 border-b border-[#e8edf2] px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusChip tone={toneForStatus(data.data_status)}>{labelForStatus(data.data_status)}</StatusChip>
-        <span className="text-xs text-[#687386]">Abdeckung {(data.coverage_ratio * 100).toFixed(0)}% · {data.loaded_universe}/{data.requested_universe || data.loaded_universe} Titel · Stand {data.as_of}</span>
+  const covered = data.covered_universe ?? (data.requested_universe == null ? null : Math.round(data.coverage_ratio * data.requested_universe));
+  const observedTime = data.observed_at ? new Date(data.observed_at).toLocaleTimeString("de-DE", {
+    hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin",
+  }) : null;
+  return <>
+    <div className={styles.categoryMeta}>
+      <div>
+        <p className={styles.eyebrow}>Datenabdeckung</p>
+        <p className={styles.categoryValue}>{data.source === "missing" ? "—" : `${(data.coverage_ratio * 100).toLocaleString("de-DE", { maximumFractionDigits: 2 })} %`}</p>
+        <p className={styles.muted}>{covered != null && data.requested_universe != null && `${covered.toLocaleString("de-DE")} von ${data.requested_universe.toLocaleString("de-DE")} Titeln · `}{data.as_of && `Stand ${marketDate(data.as_of)} · `}{data.intraday && `Vorläufig${observedTime ? ` bis ${observedTime} Uhr` : ""} · `}{labelForStatus(data.data_status)}</p>
+        {data.coverage_target_ratio != null && data.coverage_ratio < data.coverage_target_ratio &&
+          <p className={styles.muted}>Abdeckungsziel von {data.coverage_target_ratio * 100} % noch offen</p>}
       </div>
-      <button aria-label="Marktbreite aktualisieren" className="inline-flex h-8 w-fit items-center gap-2 rounded-[8px] border border-[#d8e1ea] px-2.5 text-xs font-semibold text-[#172033]" type="button" onClick={() => query.refetch()}><RotateCw size={14} className={query.isFetching ? "animate-spin text-[#0f766e]" : "text-[#687386]"} /> Aktualisieren</button>
+      <button className={styles.signalRefresh} type="button"
+        disabled={beta ? query.isFetching : refresh.isPending || running}
+        onClick={() => beta ? void query.refetch() : refresh.mutate()}>
+        <RotateCw size={14} aria-hidden="true" className={refresh.isPending || running || query.isFetching ? "animate-spin" : undefined} />
+        {beta ? "Datenstand neu laden" : running ? "Marktbreite wird aktualisiert …" : "Marktbreite aktualisieren"}
+      </button>
     </div>
-    {data.signals.length ? <div className="divide-y divide-[#e8edf2]">{data.signals.map((signal) => <BreadthSignalRow key={signal.key} signal={signal} />)}</div> : <div className="p-4 text-sm text-[#687386]">Keine Marktbreite-Signale im Cache.</div>}
-  </section>;
+    {!beta && (job || refresh.isPending || refresh.isError) && <div className={styles.breadthProgress} role="status">
+      {refresh.isPending ? <strong>Aktualisierung wird angefordert …</strong>
+        : refresh.isError ? <strong>{refresh.error.message}</strong>
+        : job && <>
+          <strong>{job.status === "queued" ? "Aktualisierung wartet in der Warteschlange"
+            : running ? job.current_step || "Aktualisierung läuft"
+            : job.status === "done" && typeof published === "string" ? `Marktbreite für ${marketDate(published)} veröffentlicht`
+            : job.status === "done" ? "Kein neuer Marktbreitenstand veröffentlicht"
+            : job.status === "cancelled" ? "Aktualisierung abgebrochen" : "Aktualisierung fehlgeschlagen"}</strong>
+          <p>{job.error_message || (typeof waitReason === "string" ? waitReason : job.message)}</p>
+          {running && <progress aria-label="Fortschritt der Marktbreite-Aktualisierung" value={job.progress} max={100} />}
+          {progress.isError && running && <p>Der Jobstatus konnte gerade nicht abgerufen werden.</p>}
+        </>}
+    </div>}
+    {data.data_status === "stale" && <p className={styles.signalEmpty} role="status">
+      {data.intraday ? "Angezeigt wird der letzte vorläufige Stand." : "Für den aktuellen Handelstag wurde noch keine Marktbreite veröffentlicht."} Die Berechnung läuft automatisch nach dem Kursabruf, sobald genügend Kursdaten vorliegen.
+    </p>}
+    {query.isError && <p className={styles.signalEmpty} role="status">Aktualisierung fehlgeschlagen. Angezeigt wird der zuletzt geladene Stand.</p>}
+    {data.signals.length ? <div className={styles.categoryRows}>{data.signals.map(signal => <BreadthSignalRow key={signal.key} signal={signal} />)}</div>
+      : <p className={styles.signalEmpty}>{data.message || "Keine Marktbreite-Signale verfügbar."}</p>}
+  </>;
 }
 
 function BreadthSignalRow({ signal }: { signal: MarketBreadthSignal }) {
   const hasDetails = signal.key === "equal_weight_etfs" || signal.key === "russell_vs_sp500";
   const content = <>
-    <div className="min-w-0"><div className="text-sm font-semibold text-[#172033]">{signal.title}</div><div className="mt-0.5 text-xs leading-5 text-[#687386]">{signal.detail}</div>{signal.comment ? <div className="mt-0.5 text-[11px] leading-4 text-[#8b95a5]">{signal.comment}</div> : null}</div>
-    <div className={`text-right text-lg font-semibold tabular-nums ${toneText(signal.tone)}`}>{signal.value}</div>
-    <div className="flex justify-end"><StatusChip tone={signal.tone}>{toneLabel(signal.tone)}</StatusChip></div>
+    <span className={styles.categoryCopy}><strong><GlossaryLabel text={signal.title} /></strong><small>{signal.detail}</small>{signal.comment && <small>{signal.comment}</small>}</span>
+    <span className={styles.categoryReading} data-tone={signal.tone}>
+      <strong className={styles.mono}>{signal.value}</strong><small>{toneLabel(signal.tone)}</small>
+    </span>
+    {hasDetails && <ChevronDown size={15} aria-hidden="true" />}
   </>;
-  if (!hasDetails) return <div className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_150px_110px] sm:items-center">{content}</div>;
-  return <details className="group px-4 py-3">
-    <summary className="grid cursor-pointer list-none gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px_20px] sm:items-center">{content}<ChevronDown className="size-4 text-[#8b95a5] transition group-open:rotate-180" /></summary>
-    <div className="mt-3 border-t border-[#edf1f5] pt-3">{signal.key === "equal_weight_etfs" ? <EqualWeightDetails signal={signal} /> : <RussellDetails signal={signal} />}</div>
+  if (!hasDetails) return <div className={styles.categoryRow}>{content}</div>;
+  return <details className={styles.categoryDetails}>
+    <summary className={styles.categoryRow}>{content}</summary>
+    {signal.key === "equal_weight_etfs" ? <EqualWeightDetails signal={signal} /> : <RussellDetails signal={signal} />}
   </details>;
 }
 
 function EqualWeightDetails({ signal }: { signal: MarketBreadthSignal }) {
   const tickers = readRecord(signal.metrics.tickers);
-  return <div className="grid gap-2 sm:grid-cols-2"><EtfMetric label="RSP" values={readRecord(tickers.RSP)} /><EtfMetric label="QQEW" values={readRecord(tickers.QQEW)} /></div>;
+  return <div className={styles.signalMetrics}><EtfMetric label="RSP" values={readRecord(tickers.RSP)} /><EtfMetric label="QQEW" values={readRecord(tickers.QQEW)} /></div>;
 }
 
 function EtfMetric({ label, values }: { label: string; values: Record<string, unknown> }) {
   const drawdown = readNumber(values.drawdown_from_high_pct);
-  return <div className="grid grid-cols-3 items-center gap-2 rounded-[9px] bg-[#f7f9fb] px-3 py-2 text-xs"><span className="font-semibold text-[#172033]">{label}</span><span className={toneText((readNumber(values.day_pct) ?? 0) >= 0 ? "good" : "bad")}>Tag {formatPercent(readNumber(values.day_pct))}</span><span className="text-right text-[#687386]">52W {drawdown === undefined ? "–" : `-${drawdown.toFixed(1)}%`}</span></div>;
+  const day = readNumber(values.day_pct);
+  return <div className={styles.categoryMetric}><strong><GlossaryLabel text={label} /></strong>
+    <small>Tag <span className={styles.signedPercent} data-tone={day == null || day === 0 ? "neutral" : day > 0 ? "good" : "bad"}>{formatPercent(day)}</span> · 52W {drawdown === undefined ? "–" : `-${drawdown.toFixed(1)}%`}</small>
+  </div>;
 }
 
 function RussellDetails({ signal }: { signal: MarketBreadthSignal }) {
-  return <div className="grid gap-2 sm:grid-cols-3"><Mini label="Russell 20T" value={formatPercent(readNumber(signal.metrics.russell_return_20d_pct))} /><Mini label="S&P 20T" value={formatPercent(readNumber(signal.metrics.sp500_return_20d_pct))} /><Mini label="Relativ" value={formatPercent(readNumber(signal.metrics.relative_return_20d_pct))} /></div>;
+  return <div className={styles.signalMetrics}><Mini label="Russell 20T" value={formatPercent(readNumber(signal.metrics.russell_return_20d_pct))} /><Mini label="S&P 20T" value={formatPercent(readNumber(signal.metrics.sp500_return_20d_pct))} /><Mini label="Relativ" value={formatPercent(readNumber(signal.metrics.relative_return_20d_pct))} /></div>;
 }
 
-function Mini({ label, value }: { label: string; value: string }) { return <div className="rounded-[9px] bg-[#f7f9fb] px-3 py-2"><div className="text-[10px] uppercase text-[#687386]">{label}</div><div className="mt-0.5 text-sm font-semibold text-[#172033]">{value}</div></div>; }
+function Mini({ label, value }: { label: string; value: string }) {
+  return <div className={styles.categoryMetric}><small><GlossaryLabel text={label} /></small><strong className={styles.mono}>{value}</strong></div>;
+}
+
 function readRecord(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 function readNumber(value: unknown) { return typeof value === "number" && Number.isFinite(value) ? value : undefined; }
-function toneText(tone: Tone) { return tone === "good" ? "text-[#138a57]" : tone === "bad" ? "text-[#c2413b]" : tone === "warning" ? "text-[#9a650f]" : "text-[#2563eb]"; }
 function toneLabel(tone: Tone) { return tone === "good" ? "Bestanden" : tone === "bad" ? "Warnung" : tone === "warning" ? "Wachsam" : "Neutral"; }

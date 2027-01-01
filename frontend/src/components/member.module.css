@@ -1,0 +1,24 @@
+.access {--green:#007959;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:#f5f7f7;color:#172229;font:16px/1.5 "Market Journal Sans",system-ui,sans-serif;letter-spacing:-.012em;color-scheme:light}
+.panel {width:min(100%,478px);min-width:0;background:#fff;padding:clamp(22px,6vw,42px);border:1px solid #e4e8e9;border-radius:18px;box-shadow:0 10px 36px #15283108}
+.brand {display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.035em;font-size:clamp(14px,3.8vw,16px);line-height:1.2}
+.brand svg {width:32px;flex-shrink:0}
+.brand span {margin-left:auto;font-size:12px;border-radius:7px;color:var(--green);background:#e1f4ec;padding:5px 10px;letter-spacing:0}
+.panel h1 {font:600 clamp(28px,6vw,34px)/1.15 "Market Journal Sans",system-ui,sans-serif;margin:42px 0 12px;letter-spacing:-.045em}
+.access input:focus-visible {outline:2px solid var(--green);outline-offset:2px}
+.access .primary {background:var(--green);border-radius:8px}
+.panel p {font-size:15px;color:#516566;margin:8px 0}
+.panel summary,.panel a {cursor:pointer;font-size:14px;color:#12695e;font-weight:600}
+.fields {display:grid;gap:16px;max-width:440px;margin:22px 0;font-size:14px}
+.fields label {font-weight:600;display:grid;gap:6px;min-width:0}
+.fields input,.fields select {width:100%;border:1px solid #c7d4d0;padding:11px 12px;border-radius:9px;font-size:16px;background:white;color:#162f32;font-weight:400}
+.fields [role=alert]{color:#a03920}
+.primary {border-radius:10px;padding:13px 20px;background:#11675d;color:white;font-weight:600;cursor:pointer}
+.primary:hover {background:#0b534c}
+.primary:disabled {opacity:.65}
+.menu,.menu>* {display:flex;align-items:center;justify-content:center}
+.menu>* {width:44px;height:44px;color:#135d55;cursor:pointer}
+.menu>*:hover {background:#e5f4ed;border-radius:9px}
+@media(max-width:680px){.menu a{display:none}.menu button{width:38px}}
+
+@media(min-width:1536px){.menu a{width:auto;padding-inline:8px;font-size:14px}}
+@media(max-width:1250px){.menu a{display:none}}

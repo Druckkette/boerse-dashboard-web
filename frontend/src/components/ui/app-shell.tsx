@@ -1,8 +1,12 @@
 "use client";
 
-import { useProductUi, UiModeSwitch } from "./ui-mode-provider";
+import { StudioShell } from "@/components/studio/shell";
+import { MemberMenu } from "@/components/member";
+import * as JournalNav from "./journal-navigation";
+import { useProductUi, UiModeSwitch,useUiMode } from "./ui-mode-provider";
 import { ProductSidebar, ProductBottomNav } from "./product-navigation";
 import clsx from "clsx";
+import journalShell from "./journal-shell.module.css";
 import { useBetaMode } from "@/components/beta-mode-provider";
 import {
   BriefcaseBusiness,
@@ -13,14 +17,16 @@ import {
   Layers3,
   NotebookPen,
   Search,
-  Settings,
+  Settings, SlidersHorizontal,
   Shield,
   TrendingUp
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useRef } from "react";
+import { QuickStart } from "./quick-start";
 import { HeaderTools } from "@/components/ui/header-tools";
+import journal from "@/features/market/market-journal.module.css";
 
 const navItems = [
   { href: "/", label: "Startseite", icon: Home, exact: true },
@@ -39,17 +45,21 @@ const navItems = [
   { href: "/trade-journal", label: "Handelstagebuch", icon: NotebookPen },
   { href: "/sell-monitor", label: "Verkaufsmonitor", icon: ChartCandlestick },
   { href: "/research", label: "Forschung", icon: LineChart },
+  { href: "/glossary", label: "Glossar", icon: NotebookPen },
   { href: "/settings", label: "Einstellungen", icon: Settings }
 ];
 
-const betaNavItems = [...navItems.filter(item => ["/", "/market", "/sectors", "/industry-groups", "/stocks", "/chart-analysis"].includes(item.href)), { href: "/sell-check", label: "Aktie frei prüfen", icon: ChartCandlestick }];
+const betaNavItems = [...navItems.filter(item => ["/", "/market", "/sectors", "/industry-groups", "/stocks", "/chart-analysis", "/glossary"].includes(item.href)), { href: "/sell-check", label: "Aktie frei prüfen", icon: ChartCandlestick }];
 const hiddenPageLabels = [
   { href: "/setup", label: "Setup" },
-  { href: "/jobs", label: "Jobs" },
-  { href: "/portfolio/imports", label: "Import" }
+  { href: "/jobs", label: "Meine Aufträge" },
+  { href: "/portfolio/imports", label: "TR-Import" }
 ];
 
+const routesWithContentHeading = ["/chart-analysis", "/industry-groups", "/research", "/trade-journal", "/glossary"];
+
 const pageDescriptions: Record<string, string> = {
+  "/glossary": "Begriffe, Kennzahlen und Kriterien verständlich erklärt.",
   "/workspace": "Aktien beobachten, Einstiege planen und Entscheidungen nachvollziehen.",
   "/alerts": "Alarmregeln, Ruhezeiten und Meldungsverlauf verwalten.",
   "/calendar": "Quartalszahlen, Unternehmensereignisse und eigene Termine.",
@@ -66,7 +76,7 @@ const pageDescriptions: Record<string, string> = {
   "/portfolio/buy-strength": "Frische Käufe systematisch gegen die Stärke-nach-Kauf-Regeln prüfen.",
   "/trade-journal": "Kauf- und Verkaufsentscheidungen dokumentieren und später auswerten.",
   "/sell-monitor": "Verkaufsregeln, Tranchensignale und Positionszustand kontrollieren.",
-  "/jobs": "Datenaktualisierung, Worker-Status und laufende Jobs überwachen.",
+  "/jobs": "Aufträge für dein Konto starten und ihren Fortschritt prüfen.",
   "/research": "Archivierte Auswertungen der Aktienauswahl und Verkaufsregeln mit ihren Grenzen.",
   "/settings": "Strategie, Risiko, Überwachung und Datenquellen konfigurieren."
 };
@@ -79,6 +89,8 @@ function isActive(pathname: string, href: string, exact = false) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const product = useProductUi();
+  const mode=useUiMode().mode;
+  const modern=mode==="product";
   const headerRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const element = headerRef.current;
@@ -86,18 +98,26 @@ export function AppShell({ children }: { children: ReactNode }) {
     const observer = new ResizeObserver(() => document.documentElement.style.setProperty("--app-header-height", `${element.getBoundingClientRect().height}px`));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [product]);
+  }, [product,mode]);
   const beta = useBetaMode();
   const pathname = usePathname();
-  const currentPageLabel = pathname === "/sell-check" ? "Aktie frei prüfen" : pageLabel(pathname);
+  if(pathname==="/admin" || pathname.startsWith("/admin/")) return <>{children}</>;
+  if(mode==="studio" && !beta) return <StudioShell>{children}</StudioShell>;
+  const stocksPage = pathname === "/stocks" || pathname.startsWith("/stocks/");
+  const workArea = product && pathname !== "/" && pathname !== "/market" && pathname !== "/portfolio" && !stocksPage;
+  const journalHeader = product || pathname === "/market";
+  const PageHeading = workArea && !routesWithContentHeading.some(route => isActive(pathname, route))
+    && !pathname.startsWith("/portfolio/buy-strength/") && !pathname.startsWith("/sell-monitor/") ? "h1" : "div";
+  const currentPageLabel = pathname === "/market" ? "Markt"
+    : pathname === "/" && journalHeader ? "Übersicht" : pathname === "/portfolio" && journalHeader ? "Depot" : pathname === "/sell-check" ? "Aktie frei prüfen" : pageLabel(pathname);
   const currentPageDescription = beta && pathname === "/" ? "Marktlage, führende Branchen und aktuelle Aktienbewertungen."
     : pathname === "/sell-check" ? "Verkaufssignale mit deinem frei gewählten Einstieg prüfen."
     : pageDescription(pathname);
 
   return (
-    <div className={product ? "product-shell min-h-screen lg:grid lg:grid-cols-[232px_minmax(0,1fr)]" : "min-h-screen lg:grid lg:grid-cols-[268px_1fr]"}>
+    <div className={clsx(product ? "product-shell min-h-screen lg:grid lg:grid-cols-[232px_minmax(0,1fr)]" : "min-h-screen lg:grid lg:grid-cols-[268px_1fr]", product && journalShell.shell, modern && journalShell.modern, modern && "modern-shell")}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:bg-white focus:p-3">Zum Inhalt</a>
-      {product ? <ProductSidebar /> : <aside className="border-b border-[#e3e8ef] bg-white lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
+      {product ? modern ? <ProductSidebar /> : <JournalNav.ProductSidebar/> : <aside className="border-b border-[#e3e8ef] bg-white lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <div className="flex min-h-16 items-center gap-2.5 px-4">
           <div className="flex size-9 items-center justify-center rounded-[10px] bg-[#0f766e] text-white shadow-[0_6px_16px_rgba(15,118,110,0.18)]">
             <LineChart size={18} strokeWidth={2.2} />
@@ -145,18 +165,33 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </aside>}
       <main id="main-content" tabIndex={-1} className="min-w-0">
-        <header ref={headerRef} className={clsx(pathname === "/portfolio/imports" ? "relative lg:sticky" : "sticky", "top-0 z-10 border-b border-[#e3e8ef] bg-white/92 px-4 py-3 backdrop-blur md:px-6")}>
+        <header ref={headerRef} className={clsx(pathname === "/portfolio/imports" ? "relative lg:sticky" : "sticky", "top-0 z-10 px-4 py-3 md:px-6",
+          journalHeader ? [journal.journal, journal.masthead] : "border-b border-[#e3e8ef] bg-white/92 backdrop-blur")}>
           <div className="mx-auto flex max-w-[1680px] flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="shell-page-heading min-w-0">
-              <div className="text-xl font-semibold text-[#172033]">{currentPageLabel}</div>
-              <p className="mt-0.5 max-w-3xl text-xs leading-5 text-[#687386] sm:text-sm">{currentPageDescription}</p>
+              <PageHeading className={journalHeader ? journal.mastheadTitle : "text-xl font-semibold text-[#172033]"}>{currentPageLabel}</PageHeading>
+              <p className={clsx("mt-0.5 max-w-3xl text-xs leading-5 sm:text-sm", journalHeader ? journal.muted : "text-[#687386]")}>{currentPageDescription}</p>
             </div>
-            <div className="shell-tools flex flex-wrap items-center gap-2"><UiModeSwitch /><HeaderTools compact={product} /></div>
+            <div className="shell-tools flex flex-wrap items-center gap-2">{!modern && <UiModeSwitch />}
+              <HeaderTools compact={product} showSearch={!product || pathname !== "/stocks"} />
+              <MemberMenu/>
+              {modern && <QuickStart key={pathname}/> }
+              {modern && <details className="display-settings" key={pathname}
+                onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+                onKeyDown={event => {
+                  if (event.key === "Escape") {
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector("summary")?.focus();
+                  }
+                }}>
+                <summary aria-label="Darstellung ändern" title="Darstellung ändern"><SlidersHorizontal size={18}/></summary>
+                <div><UiModeSwitch /></div>
+              </details>}</div>
           </div>
         </header>
-        <div className="mx-auto max-w-[1680px] px-4 py-4 md:px-6 md:py-5">{children}</div>
+        <div className={clsx("mx-auto max-w-[1680px] px-4 py-4 md:px-6 md:py-5", workArea && journalShell.workArea)}>{children}</div>
       </main>
-      {product && <ProductBottomNav />}
+      {product && (modern ? <ProductBottomNav /> : <JournalNav.ProductBottomNav/>)}
     </div>
   );
 }

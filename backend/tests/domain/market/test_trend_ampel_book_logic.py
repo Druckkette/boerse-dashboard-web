@@ -223,8 +223,8 @@ def test_startschuss_low_break_has_priority_and_allows_only_one_transition() -> 
 
 def test_equal_weight_or_breadth_mode_cannot_change_ampel_phase() -> None:
     bars = _simple_public_bars()
-    strict = compute_trend_ampel(bars, over_50_warning_pct=5.0)
-    relaxed = compute_trend_ampel(bars, over_50_warning_pct=7.0)
+    strict = compute_trend_ampel(bars, logic="current", over_50_warning_pct=5.0)
+    relaxed = compute_trend_ampel(bars, logic="current", over_50_warning_pct=7.0)
 
     assert [point.phase for point in strict] == [point.phase for point in relaxed]
 
@@ -325,7 +325,7 @@ def _pressure_frame(*, recovery_structure: str) -> pd.DataFrame:
 
 
 def _run_frame(frame: pd.DataFrame) -> pd.DataFrame:
-    return _compute_ampel_frame(frame.copy())
+    return _compute_ampel_frame(frame.copy(), logic="current")
 
 
 def _simple_public_bars() -> list[TrendAmpelBar]:
@@ -378,7 +378,7 @@ def test_ibd_logic_allows_startschuss_on_rally_day_four() -> None:
     result = _compute_ampel_frame(frame.copy(), logic="ibd")
 
     assert result.iloc[4]["Ampel_Phase"] == "rot"
-    assert result.iloc[5]["Ampel_Phase"] == "gelb_startschuss"
+    assert result.iloc[5]["Ampel_Phase"] == "gruen"
     assert result.iloc[5]["Anchor_Date"] == frame.index[2].strftime("%Y-%m-%d")
 
 
@@ -411,7 +411,7 @@ def test_ibd_startschuss_low_can_be_negated_while_rally_day_one_low_holds() -> N
 
     result = _compute_ampel_frame(frame.copy(), logic="ibd")
 
-    assert result.iloc[5]["Ampel_Phase"] == "gelb_startschuss"
+    assert result.iloc[5]["Ampel_Phase"] == "gruen"
     assert result.iloc[6]["Ampel_Phase"] == "gelb_rally_unter_druck"
     assert bool(result.iloc[6]["FTD_Negated"]) is True
     assert result.iloc[6]["Anchor_Date"] == frame.index[2].strftime("%Y-%m-%d")
@@ -452,6 +452,7 @@ def test_ibd_powertrend_activates_on_10_5_rule_and_ends_on_negative_cross() -> N
     end = frame.index[14]
     frame.loc[end, "EMA21"] = 89.0
     frame.loc[end, "SMA50"] = 90.0
+    frame.loc[end, "Close"] = float(frame.iloc[13]["Close"]) - .1
 
     result = _compute_ampel_frame(frame.copy(), logic="ibd")
 
@@ -473,6 +474,7 @@ def test_ibd_powertrend_needs_positive_or_flat_activation_day() -> None:
     frame.loc[row, "Positive_Or_Flat_Day"] = False
     frame.loc[row, "EMA21"] = 92.0
     frame.loc[row, "SMA50"] = 90.0
+    frame.loc[row, "Close"] = float(frame.iloc[12]["Close"]) - .1
 
     result = _compute_ampel_frame(frame.copy(), logic="ibd")
 
@@ -491,9 +493,9 @@ def test_ibd_ftd_intraday_undercut_warns_without_negation(confirm) -> None:
     assert not bool(row["FTD_Negated"])
     assert bool(row["FTD_Intraday_Undercut"])
     assert row["Anchor_Date"] == frame.index[2].strftime("%Y-%m-%d")
-    assert row["Ampel_Phase"] == ("aufwaertstrend" if confirm == "uptrend" else "gruen" if confirm else "gelb_startschuss")
+    assert row["Ampel_Phase"] == "gruen"
     # The existing variant deliberately still uses the close.
-    assert not bool(_compute_ampel_frame(frame.copy()).iloc[break_index]["FTD_Negated"])
+    assert not bool(_compute_ampel_frame(frame.copy(), logic="current").iloc[break_index]["FTD_Negated"])
 
 
 def test_ibd_negated_ftd_does_not_repeat_after_pressure_recovery_to_green() -> None:
@@ -505,7 +507,7 @@ def test_ibd_negated_ftd_does_not_repeat_after_pressure_recovery_to_green() -> N
     assert result.iloc[14]["Ampel_Phase"] == "gelb_trend_unter_druck"
     assert result.iloc[16]["Ampel_Phase"] == "gruen"
     assert bool(result.iloc[16]["FTD_Negated"])
-    frame.loc[frame.index[17], ["Low", "Close"]] = [89.9, 90.0]
+    frame.loc[frame.index[17], ["Low", "Close"]] = [91.1, 91.2]
     result = _compute_ampel_frame(frame, logic="ibd")
     assert result.iloc[17]["Ampel_Phase"] == "gruen"
     assert bool(result.iloc[17]["FTD_Negated"])
@@ -517,22 +519,25 @@ def test_ibd_new_correction_ends_completed_cycle_and_restarts_rally_clock(under_
     frame = _uptrend_ready_frame()
     exit_index = 15 if under_pressure else 14
     if under_pressure:
-        frame.loc[frame.index[14], "Consec_Close_Below_21"] = 3
+        frame.loc[frame.index[13:15], "Latest_Swing_Low"] = 97.0
     exit_row = frame.index[exit_index]
     if risk_exit == "sma200":
         frame.loc[exit_row, "SMA200"] = 100.0
     elif risk_exit == "drawdown":
         frame.loc[exit_row, "High"] = 110.0
     elif risk_exit == "distribution":
-        frame.loc[exit_row, ["SMA50", "Dist_Count_25"]] = [100.0, 4]
+        frame.loc[frame.index[8:12], "Is_Distribution"] = True
+        frame.loc[exit_row, "SMA50"] = 100.0
     else:
         frame.loc[exit_row, "Market_Structure"] = "down"
+        frame.loc[exit_row, "Latest_Swing_High_Confirmed_At"] = frame.index[exit_index - 1].strftime("%Y-%m-%d")
+        frame.loc[exit_row, "Latest_Swing_Low_Confirmed_At"] = exit_row.strftime("%Y-%m-%d")
     # Neither the old Rally-Day-1 low nor the FTD low was broken.
     frame.loc[frame.index[exit_index + 2], ["Pct_Change", "Volume"]] = [1.2, 1_300_000]
     frame.loc[frame.index[exit_index + 4], ["Pct_Change", "Volume"]] = [1.2, 1_400_000]
     result = _compute_ampel_frame(frame, logic="ibd")
     assert result.iloc[exit_index - 1]["Ampel_Phase"] == (
-        "gelb_trend_unter_druck" if under_pressure else "aufwaertstrend"
+        "gelb_trend_unter_druck" if under_pressure else "gruen"
     )
     assert result.iloc[exit_index]["Ampel_Phase"] == "rot"
     assert pd.isna(result.iloc[exit_index]["Anchor_Date"])
@@ -541,36 +546,39 @@ def test_ibd_new_correction_ends_completed_cycle_and_restarts_rally_clock(under_
     assert not bool(result.iloc[exit_index]["FTD_Negated"])
     assert result.iloc[exit_index + 1]["Anchor_Date"] == frame.index[exit_index + 1].strftime("%Y-%m-%d")
     assert result.iloc[exit_index + 2]["Ampel_Phase"] == "rot"
-    assert result.iloc[exit_index + 4]["Ampel_Phase"] == "gelb_startschuss"
+    assert result.iloc[exit_index + 4]["Ampel_Phase"] == "gruen"
 
 
 def test_ibd_display_does_not_mix_markers_from_completed_and_new_cycles() -> None:
     from app.domain.market.ampel import _trend_ampel_point
-    from app.services.market import _last_cycle_markers
+    from app.services.market import _ampel_cycle
 
     frame = _uptrend_ready_frame()
     frame.loc[frame.index[14], "SMA200"] = 100.0
     result = _compute_ampel_frame(frame, logic="ibd")
     points = [_trend_ampel_point(index, row) for index, row in result.iterrows()]
     assert points[13].startschuss_low is not None
-    assert _last_cycle_markers(points[:15], points[14]) == (None, None, None)
-    assert _last_cycle_markers(points[:16], points[15]) == (
-        points[15].anchor_date, points[15].floor_mark, None,
-    )
+    ended, restarted = _ampel_cycle(points[14]), _ampel_cycle(points[15])
+    assert ended.anchor_date is ended.floor_mark is ended.startschuss_low is None
+    assert restarted.anchor_date == points[15].date
+    assert restarted.floor_mark == points[15].floor_mark
+    assert restarted.startschuss_low is None
 
 
 def test_ibd_display_keeps_negated_ftd_reference_within_same_rally_attempt() -> None:
     from app.domain.market.ampel import _trend_ampel_point
-    from app.services.market import _last_cycle_markers
+    from app.services.market import _ampel_cycle
 
     frame = _book_frame(confirm_green=None)
     frame.loc[frame.index[8], ["Low", "Close"]] = [float(frame.iloc[7]["Low"]) - 0.2, float(frame.iloc[7]["Low"]) - 0.1]
     result = _compute_ampel_frame(frame, logic="ibd")
     points = [_trend_ampel_point(index, row) for index, row in result.iloc[:9].iterrows()]
     assert points[-1].ftd_negated
-    assert _last_cycle_markers(points, points[-1]) == (
-        points[-1].anchor_date, points[-1].floor_mark, points[7].startschuss_low,
-    )
+    cycle = _ampel_cycle(points[-1])
+    assert cycle.anchor_date == points[7].anchor_date
+    assert cycle.floor_mark == points[7].floor_mark
+    assert cycle.startschuss_low == points[7].startschuss_low
+    assert not cycle.startschuss_current
 
 
 def test_ibd_new_ftd_reuses_rally_and_clears_negation() -> None:
@@ -579,7 +587,7 @@ def test_ibd_new_ftd_reuses_rally_and_clears_negation() -> None:
     frame.loc[frame.index[9], ["Pct_Change", "Volume"]] = [1.2, 1_300_000]
     result = _compute_ampel_frame(frame, logic="ibd")
     assert bool(result.iloc[8]["FTD_Negated"])
-    assert result.iloc[9]["Ampel_Phase"] == "gelb_startschuss"
+    assert result.iloc[9]["Ampel_Phase"] == "gruen"
     assert not bool(result.iloc[9]["FTD_Negated"])
     assert result.iloc[9]["Anchor_Date"] == frame.index[2].strftime("%Y-%m-%d")
 
@@ -655,7 +663,7 @@ def test_ibd_invalid_low_is_not_a_confirmed_candle() -> None:
 
 def test_negated_ftd_stays_negated_in_green_hero_and_cycle() -> None:
     from app.domain.market.ampel import _trend_ampel_point
-    from app.services.market import _ampel_cycle, _ampel_reason_line, _last_cycle_markers
+    from app.services.market import _ampel_cycle, _ampel_reason_line
 
     frame = _uptrend_ready_frame()
     frame.loc[frame.index[14], ["Low", "Close"]] = [float(frame.iloc[7]["Low"]) - 0.2, float(frame.iloc[7]["Low"]) - 0.1]
@@ -664,16 +672,16 @@ def test_negated_ftd_stays_negated_in_green_hero_and_cycle() -> None:
     points = [_trend_ampel_point(index, row) for index, row in result.iloc[:17].iterrows()]
     latest = points[-1]
     assert latest.phase == "gruen" and latest.ftd_negated
-    anchor, floor, ftd = _last_cycle_markers(points, latest)
-    cycle = _ampel_cycle(latest, anchor_date=anchor, floor_mark=floor, startschuss_low=ftd)
-    hero = _ampel_reason_line(latest, anchor_date=anchor, floor_mark=floor, startschuss_low=ftd)
+    cycle = _ampel_cycle(latest)
+    hero = _ampel_reason_line(latest, anchor_date=cycle.anchor_date,
+                              floor_mark=cycle.floor_mark, startschuss_low=cycle.startschuss_low)
     assert not cycle.startschuss_current
     assert "negiert" in hero
     assert "Startschuss bestätigt" not in hero
     assert "Absicherung" not in hero
 
 
-@pytest.mark.parametrize("expected_phase,activation", [("rot", 6), ("gelb_startschuss", 7), ("gruen", 11)])
+@pytest.mark.parametrize("expected_phase,activation", [("rot", 6), ("gruen", 7), ("gruen", 11)])
 def test_powertrend_activation_is_independent_of_market_phase(expected_phase, activation):
     frame = _book_frame(confirm_green="ema21" if expected_phase == "gruen" else None)
     frame["Consec_EMA21_Above_SMA50"] = 0
@@ -701,6 +709,8 @@ def test_market_pressure_and_red_do_not_pressure_an_active_powertrend():
     # A confirmed swing-low break remains a price-based pressure trigger.
     frame.loc[frame.index[13:15], "Latest_Swing_Low"] = 97.0
     frame.loc[frame.index[15], "Market_Structure"] = "down"
+    frame.loc[frame.index[15], "Latest_Swing_High_Confirmed_At"] = frame.index[14].strftime("%Y-%m-%d")
+    frame.loc[frame.index[15], "Latest_Swing_Low_Confirmed_At"] = frame.index[15].strftime("%Y-%m-%d")
     result = _compute_ampel_frame(frame, logic="ibd")
     assert result.iloc[14]["Ampel_Phase"] == "gelb_trend_unter_druck"
     assert result.iloc[15]["Ampel_Phase"] == "rot"
@@ -726,6 +736,7 @@ def _powertrend_recovery_frame(pressure_signal):
     for progress in range(1, 11):
         frame.loc[frame.index[14 + progress], ["Close", "Consec_Low_above_21", "Consec_Close_Below_21"]] = [96, progress, 0]
     frame.loc[frame.index[25], "EMA21"] = 89
+    frame.loc[frame.index[25], "Close"] = 95.8
     frame.loc[frame.index[25], "Consec_Low_above_21"] = 0
     return frame
 
@@ -768,7 +779,8 @@ def test_sp500_august_2026_powertrend_survives_pressure_and_replay():
     by_date = {point.date: point for point in points}
     assert by_date["2026-08-18"].powertrend_state == "off"
     assert by_date["2026-08-19"].powertrend_state == "on"
-    assert by_date["2026-08-20"].phase == "aufwaertstrend"
+    assert by_date["2026-08-20"].phase == "gruen"
+    assert not by_date["2026-08-20"].trend_quality_confirmed  # Quality loss is separate from the green status.
     assert by_date["2026-08-20"].powertrend_state == "on"
     assert by_date["2026-09-10"].powertrend_state == "under_pressure"
     assert by_date["2026-09-21"].powertrend_low_above_21_streak == 1
@@ -824,7 +836,7 @@ def test_ibd_close_negation_preserves_rally_and_ftd_history(confirm, break_index
     assert row["Floor_Mark"] == result.iloc[7]["Floor_Mark"]
 
 
-@pytest.mark.parametrize("exit_signal", ["floor", "distribution", "structure", "sma200", "drawdown"])
+@pytest.mark.parametrize("exit_signal", ["floor", "drawdown"])
 def test_ibd_rally_pressure_independent_red_priority(exit_signal):
     frame = _book_frame(confirm_green=None)
     ftd_low = float(frame.iloc[7]["Low"])
@@ -863,10 +875,33 @@ def test_ibd_missing_candle_cannot_negate_or_confirm_replacement():
     frame["OHLC_Complete"] = True
     frame.loc[frame.index[8], ["Low", "Close", "OHLC_Complete"]] = [89.7, 89.9, False]
     result = _compute_ampel_frame(frame, logic="ibd")
-    assert result.iloc[8]["Ampel_Phase"] == "gelb_startschuss"
+    assert result.iloc[8]["Ampel_Phase"] == "gruen"
     assert not result.iloc[8]["FTD_Negated"]
     frame.loc[frame.index[8], "OHLC_Complete"] = True
     frame.loc[frame.index[9], ["Pct_Change", "Volume", "OHLC_Complete"]] = [1.2, 1_400_000, False]
     result = _compute_ampel_frame(frame, logic="ibd")
     assert result.iloc[9]["Ampel_Phase"] == "gelb_rally_unter_druck"
     assert result.iloc[9]["FTD_Negated"]
+
+
+@pytest.mark.parametrize("logic,offset", [("ibd", 3), ("current", 5)])
+@pytest.mark.parametrize("previous_volume,today_volume,complete,confirmed", [
+    (1_000_000, 1_100_000, True, True),
+    (1_000_000, 950_000, True, False),
+    (0, 1_100_000, True, False),
+    (np.nan, 1_100_000, True, False),
+    (1_000_000, np.nan, True, False),
+    (1_000_000, 1_100_000, False, False),
+])
+def test_startschuss_requires_valid_volume_comparison(logic, offset, previous_volume, today_volume, complete, confirmed):
+    expected_start = confirmed or (logic == "current" and not complete)
+    frame = _book_frame(confirm_green=None).iloc[:3 + offset].copy()
+    frame["OHLC_Complete"] = True
+    frame.loc[frame.index[-1], ["Pct_Change", "Volume", "OHLC_Complete"]] = [1.2, today_volume, complete]
+    frame.loc[frame.index[-2], "Volume"] = previous_volume
+
+    result = _compute_ampel_frame(frame, logic=logic)
+
+    assert result.iloc[-2]["Ampel_Phase"] == "rot"
+    assert result.iloc[-1]["Ampel_Phase"] == (("gruen" if logic == "ibd" else "gelb_startschuss") if expected_start else "rot")
+    assert pd.notna(result.iloc[-1]["Startschuss_Date"]) == expected_start

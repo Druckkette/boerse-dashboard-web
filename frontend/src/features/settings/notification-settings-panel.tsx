@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryField, GlossaryLabel, GlossaryText } from "@/components/ui/explanation";
+
 
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,14 +35,14 @@ export function NotificationSettingsPanel({ value, onChange }: { value: Notifica
         const ma = value.ma[key], label = notificationMaLabels[key];
         const update = (next: Partial<typeof ma>) => onChange(updateNotificationMa(value, key, next));
         return <fieldset key={key} className="min-w-0 rounded-xl border border-[#e3e8ef] bg-[#f9fbfd] p-4">
-          <legend className="px-1 text-sm font-semibold">{label}</legend>
+          <legend className="px-1 text-sm font-semibold"><GlossaryLabel text={label} /></legend>
           <div className={groupClass}>
             <Mode label={`${label} · Bruch`} value={ma.break_mode} onChange={break_mode => update({ break_mode })} />
             <Mode label={`${label} · Rückeroberung`} value={ma.recovery_mode} onChange={recovery_mode => update({ recovery_mode })} />
             <Mode label={`${label} · Weitere Verschlechterung`} value={ma.worsening_mode} onChange={worsening_mode => update({ worsening_mode })} />
           </div>
           <details className="mt-3">
-            <summary className="cursor-pointer py-1 text-sm font-semibold text-[#0f766e]">Schwellen und Bestätigung für {label}</summary>
+            <summary className="cursor-pointer py-1 text-sm font-semibold text-[#0f766e]">Schwellen und Bestätigung für <GlossaryLabel text={label} /></summary>
             <div className={`${groupClass} mt-3`}>
               <Select label={`${label} · Bestätigung`} value={ma.confirmation} onChange={confirmation => update({ confirmation })} options={[["intraday", "Für einige Minuten bestätigt"], ["close", "Erst zum Handelsschluss"]]} />
               <NumberControl label={`${label} · Bestätigung (Minuten)`} value={ma.confirmation_minutes} min={1} max={1440} disabled={ma.confirmation === "close"} onChange={confirmation_minutes => update({ confirmation_minutes })} />
@@ -151,7 +153,7 @@ export function NotificationDeliveryPanel({ settingsDirty }: { settingsDirty: bo
     </ol>}
     {entries.length > visible && <button type="button" className="app-button" onClick={() => setVisible(Math.min(100, visible + 20))}>Weitere Einträge anzeigen</button>}
     <details className="border-t border-[#e3e8ef] pt-4">
-      <summary className="cursor-pointer text-sm font-semibold text-[#0f766e]">Stopp- oder ATR-Warnung manuell erneut scharfstellen</summary>
+      <summary className="cursor-pointer text-sm font-semibold text-[#0f766e]"><GlossaryText text={"Stopp- oder ATR-Warnung manuell erneut scharfstellen"} /></summary>
       <p className="mt-2 text-sm leading-6 text-[#687386]">Für eine Aktie, deren Warnung bereits gemeldet wurde. Beim nächsten gültigen Signal darf wieder eine Nachricht entstehen. Diese Aktion sendet selbst keine Nachricht.</p>
       <div className="mt-3 flex flex-wrap items-end gap-3"><Select label="Warnung erneut scharfstellen" value={rearmKind} disabled={rearm.isPending} onChange={next => { setRearmKind(next); rearm.reset(); }} options={[["stop", "Stoppwarnung"], ["atr", "ATR-Warnung"]]} /><label className="block min-w-0 text-sm font-medium">Ticker für erneute Warnung<input className={inputClass} type="text" autoCapitalize="characters" autoComplete="off" maxLength={32} disabled={rearm.isPending} value={ticker} onChange={event => { setTicker(event.target.value.toUpperCase().trim()); rearm.reset(); }} placeholder="z. B. MRNA" /></label>
         <button type="button" className="app-button min-h-11" disabled={!validTicker || settingsDirty || rearm.isPending} onClick={() => rearm.mutate(ticker.trim())}>{rearm.isPending ? "Wird scharfgestellt…" : `${rearmKind === "stop" ? "Stoppwarnung" : "ATR-Warnung"} erneut scharfstellen`}</button></div>
@@ -166,10 +168,10 @@ function kindLabel(kind?: string) {
   return ({ stop: "Stopp erreicht", atr: "ATR-Alarm", atr_escalation: "ATR-Eskalation", ma_break: "Linie unterschritten", ma_recovery: "Linie zurückerobert", ma_worsening: "Weitere Verschlechterung", score: "Gesamtscore", verdict: "Aktienurteil", digest: "Tagesübersicht", summary: "Tagesübersicht" } as Record<string, string>)[kind ?? ""] ?? "Benachrichtigung";
 }
 function Group({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  return <details open={title === "Stopp erreicht" || title === "ATR-Alarme"} className="min-w-0 border-t border-[#e3e8ef] pt-4"><summary className="cursor-pointer py-1 text-sm font-semibold">{title}</summary><p className="mb-3 mt-2 text-sm leading-6 text-[#687386]">{description}</p><div className={groupClass}>{children}</div></details>;
+  return <details open={title === "Stopp erreicht" || title === "ATR-Alarme"} className="min-w-0 border-t border-[#e3e8ef] pt-4"><summary className="cursor-pointer py-1 text-sm font-semibold"><GlossaryLabel text={title} /></summary><p className="mb-3 mt-2 text-sm leading-6 text-[#687386]">{description}</p><div className={groupClass}>{children}</div></details>;
 }
 function Select<T extends string>({ label, value, options, disabled, onChange }: { label: string; value: T; options: Array<[T, string]>; disabled?: boolean; onChange: (value: T) => void }) {
-  return <label className="block min-w-0 text-sm font-medium">{label}<select aria-label={label} className={inputClass} value={value} disabled={disabled} onChange={event => onChange(event.target.value as T)}>{options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>;
+  return <GlossaryField label={label} labelClassName="" className="block min-w-0 text-sm font-medium"><select aria-label={label} className={inputClass} value={value} disabled={disabled} onChange={event => onChange(event.target.value as T)}>{options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></GlossaryField>;
 }
 function Mode(props: { label: string; value: NotificationMode; onChange: (value: NotificationMode) => void }) {
   return <Select {...props} options={[["off", "Aus"], ["digest", "Tagesübersicht"], ["immediate", "Sofort"]]} />;
@@ -184,11 +186,11 @@ function Priority({ label, value, onChange }: { label: string; value: Notificati
   return <Select label={label} value={String(value)} onChange={next => onChange(Number(next) as NotificationPriority)} options={[["-1", "Leise"], ["0", "Normal"], ["1", "Hoch"]]} />;
 }
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
-  return <label className="flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-lg border border-[#e3e8ef] bg-[#f9fbfd] px-3 py-2 text-sm"><span>{label}</span><input className="size-4 shrink-0 accent-[#0f766e]" type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} /></label>;
+  return <GlossaryField label={label} labelClassName="" className="flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-lg border border-[#e3e8ef] bg-[#f9fbfd] px-3 py-2 text-sm"><input className="size-4 shrink-0 accent-[#0f766e]" type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} /></GlossaryField>;
 }
 function NumberControl({ label, value, min, max, step = 1, disabled = false, hint, onChange }: { label: string; value: number; min: number; max: number; step?: number; disabled?: boolean; hint?: string; onChange: (value: number) => void }) {
-  return <label className="block min-w-0 text-sm font-medium">{label}<input aria-label={label} type="number" className={`${inputClass} disabled:opacity-50`} value={value} min={min} max={max} step={step} disabled={disabled} onChange={event => { const next = event.target.valueAsNumber; if (Number.isFinite(next)) onChange(Math.max(min, Math.min(max, step === 1 ? Math.round(next) : next))); }} />{hint && <span className="mt-1 block text-xs font-normal text-[#687386]">{hint}</span>}</label>;
+  return <GlossaryField label={label} labelClassName="" className="block min-w-0 text-sm font-medium"><input aria-label={label} type="number" className={`${inputClass} disabled:opacity-50`} value={value} min={min} max={max} step={step} disabled={disabled} onChange={event => { const next = event.target.valueAsNumber; if (Number.isFinite(next)) onChange(Math.max(min, Math.min(max, step === 1 ? Math.round(next) : next))); }} />{hint && <span className="mt-1 block text-xs font-normal text-[#687386]">{hint}</span>}</GlossaryField>;
 }
 function TimeControl({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <label className="block min-w-0 text-sm font-medium">{label}<input aria-label={label} type="time" className={inputClass} value={value} onChange={event => { if (event.target.value) onChange(event.target.value); }} /></label>;
+  return <GlossaryField label={label} labelClassName="" className="block min-w-0 text-sm font-medium"><input aria-label={label} type="time" className={inputClass} value={value} onChange={event => { if (event.target.value) onChange(event.target.value); }} /></GlossaryField>;
 }

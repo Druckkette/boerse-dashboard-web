@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
 from datetime import date
 
@@ -336,6 +337,8 @@ def test_bulk_cache_atomic_refresh_failure_and_reuse(monkeypatch, tmp_path):
     monkeypatch.setattr(cache, "sec_get", lambda *args, **kwargs: _StreamResponse(_zip_bytes(1)))
     first = cache.refresh_companyfacts_bulk_cache("agent", min_members=1)
     assert first["available"] and first["downloaded"]
+    archive = tmp_path / "companyfacts.zip"
+    first_stat = archive.stat()
     loaded, source = cache.load_companyfacts("0000000001", "agent")
     assert loaded["facts"]["value"] == 1 and source == "sec_bulk_cache"
     monkeypatch.setattr(cache, "sec_get", lambda *args, **kwargs: (_ for _ in ()).throw(requests.ConnectionError("offline")))
@@ -345,6 +348,7 @@ def test_bulk_cache_atomic_refresh_failure_and_reuse(monkeypatch, tmp_path):
     monkeypatch.setattr(cache, "sec_get", lambda *args, **kwargs: _StreamResponse(_zip_bytes(2)))
     updated = cache.refresh_companyfacts_bulk_cache("agent", max_age_hours=0, min_members=1)
     assert updated["downloaded"]
+    os.utime(archive, ns=(first_stat.st_atime_ns, first_stat.st_mtime_ns))
     assert cache.load_companyfacts("0000000001", "agent")[0]["facts"]["value"] == 2
 
 
@@ -364,8 +368,9 @@ def test_missing_bulk_cache_uses_live_companyfacts(monkeypatch, tmp_path):
 
 def test_fmp_429_cooldown_prevents_followup_requests(monkeypatch):
     class RedisStub:
-        remaining = 0
-        def ttl(self, key): return self.remaining
+        remaining = -2
+        def eval(self, *args): return 1
+        def ttl(self, key): return -2 if ":plan:" in key else self.remaining
         def set(self, key, value, ex): self.remaining = ex
         def close(self): pass
     redis = RedisStub()

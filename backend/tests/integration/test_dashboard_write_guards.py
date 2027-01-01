@@ -206,3 +206,26 @@ def test_archived_score_evidence_and_weight_preview_are_read_only(storage, monke
         db.commit()
     assert stock_insights.score_history(ticker)["status"] == "model_changed"
     assert stock_insights.score_history(ticker)["points"][-1]["connect_to_previous"] is False
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_simultaneous_admin_and_personal_patches_keep_both_fields(storage, monkeypatch, existing):
+    from app.repositories import settings
+    from app.schemas import SettingsPatch
+    from app.services.settings import update_app_settings
+    sessions, key = storage
+    monkeypatch.setattr(settings, "SessionLocal", sessions)
+    monkeypatch.setattr(settings, "SETTINGS_KEY", key)
+    if existing:
+        settings.write_settings({"risk_per_position_pct": 1.0, "data_jobs_enabled": True})
+    ready = Barrier(2)
+
+    def save(patch):
+        ready.wait(timeout=5)
+        update_app_settings(patch)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(save, [SettingsPatch(data_jobs_enabled=False), SettingsPatch(risk_per_position_pct=2.2)]))
+    saved = settings.read_settings()
+    assert saved["data_jobs_enabled"] is False
+    assert saved["risk_per_position_pct"] == 2.2

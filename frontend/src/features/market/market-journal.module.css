@@ -5,20 +5,23 @@
 @font-face { font-family: "Market Journal Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/market-journal/ibm-plex-mono-500.ttf") format("truetype"); }
 @font-face { font-family: "Market Journal Serif"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/market-journal/instrument-serif-400.ttf") format("truetype"); }
 
-.journal {
+.journal, .homeBoard {
   color-scheme: light dark;
-  --mj-paper: light-dark(#f5f3ec, #141c23);
-  --mj-ink: light-dark(#172f3e, #ece7d9);
-  --mj-soft: light-dark(#59676d, #a6b1b5);
-  --mj-rule: light-dark(#cbd0cc, #39464d);
-  --mj-band: light-dark(#e9ede6, #1b292e);
-  --mj-red: light-dark(#ad402e, #e48b70);
-  --mj-green: light-dark(#346d59, #a4c3a0);
-  --mj-amber: light-dark(#8d6526, #d2b77b);
-  --mj-brand: light-dark(#2c6763, #9bbeb1);
-  --mj-ma21: light-dark(#426f8c, #9db6c5);
-  --mj-ma50: light-dark(#9b722c, #d2b77b);
-  --mj-ma200: light-dark(#7b6b8e, #b9a8bd);
+  --mj-paper: var(--journal-surface, light-dark(#f5f3ec, #141c23));
+  --mj-ink: var(--journal-ink, light-dark(#172f3e, #ece7d9));
+  --mj-soft: var(--journal-muted, light-dark(#59676d, #a6b1b5));
+  --mj-rule: var(--journal-rule, light-dark(#cbd0cc, #39464d));
+  --mj-band: var(--journal-band, light-dark(#e9ede6, #1b292e));
+  --mj-red: var(--journal-down, light-dark(#ad402e, #e48b70));
+  --mj-green: var(--journal-up, light-dark(#346d59, #a4c3a0));
+  --mj-amber: var(--journal-alert, light-dark(#8d6526, #d2b77b));
+  --mj-brand: var(--journal-accent, light-dark(#2c6763, #9bbeb1));
+  --mj-ma21: var(--journal-blue, light-dark(#426f8c, #9db6c5));
+  --mj-ma50: var(--journal-alert, light-dark(#9b722c, #d2b77b));
+  --mj-ma200: var(--journal-violet, light-dark(#7b6b8e, #b9a8bd));
+}
+
+.journal {
   --background: var(--mj-paper); --panel: var(--mj-paper); --panel-soft: var(--mj-band);
   --text: var(--mj-ink); --text-strong: var(--mj-ink); --muted: var(--mj-soft); --muted-soft: var(--mj-soft);
   --border: var(--mj-rule); --green: var(--mj-green); --red: var(--mj-red); --teal: var(--mj-brand);
@@ -39,17 +42,47 @@
 .journal [data-tone="warning"] { --mj-tone: var(--mj-amber); }
 .journal [data-tone="neutral"] { --mj-tone: var(--mj-soft); }
 .mono { font-family: "Market Journal Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.qualityLabel { color: var(--mj-tone); font-weight: 500; }
+.qualityGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px 24px; padding: 14px 0; margin: 0; list-style: none; }
+.qualityGrid li { min-width: 0; display: grid; gap: 3px; }
+.qualityGrid strong { color: var(--mj-amber); font-size: 12px; font-weight: 500; }
+.qualityGrid li[data-passed="true"] strong { color: var(--mj-green); }
+.qualityGrid span, .ruleNotes { color: var(--mj-soft); font-size: 11px; }
+.ruleNotes { padding-left: 18px; }
+.ruleNotes li + li { margin-top: 7px; }
 .muted { color: var(--mj-soft); }
 .eyebrow { color: var(--mj-soft); font-size: 11px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; }
+.masthead { border-width: 0 0 1px; }
+.masthead :global(.shell-page-heading) .mastheadTitle, .homeMarketHeader h2 { font: 400 clamp(25px, 4vw, 40px)/1.05 "Market Journal Serif", Georgia, serif; }
+.jumpNav { padding: 13px clamp(14px, 3vw, 28px) 15px; }
+.jumpNav ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0 18px; list-style: none; margin: 7px 0 0; padding: 0; }
+.jumpNav a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 44px; border-top: 1px solid var(--mj-rule); color: var(--mj-ink); font-size: 12px; }
+.jumpNav a > span:first-child, .jumpNav svg { color: var(--mj-brand); }
+.jumpNav a:hover, .homeIndexGrid a:hover { background: var(--mj-band); }
+.jumpNav a:focus-visible, .homeIndexGrid a:focus-visible { outline: 2px solid var(--mj-brand); outline-offset: -2px; }
+.homeDateline { padding: 12px clamp(14px, 3vw, 28px); color: var(--mj-soft); }
+.homeDateline a { color: var(--mj-brand); text-decoration: underline; text-underline-offset: 3px; }
+.homeMarketHeader h2 { margin-top: 4px; }
+.homeTone { color: var(--mj-tone, var(--mj-ink)); }
+.homeIndexGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.homeIndexGrid a { display: grid; align-content: start; gap: 5px; min-width: 0; padding: 14px clamp(14px, 3vw, 28px); border: solid var(--mj-rule); border-width: 0 1px 1px 0; color: var(--mj-ink); font-size: 12px; }
+.homeIndexGrid strong { font-size: clamp(19px, 3vw, 28px); font-weight: 500; }
+.homeMarketNotes { padding: 12px clamp(14px, 3vw, 28px) 15px; font-size: 12px; }
+@media (max-width: 560px) {
+  .jumpNav ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .homeIndexGrid a { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .homeIndexGrid { grid-template-columns: 1fr; }
+}
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 20px 28px; border-bottom: 1px solid var(--mj-rule); }
 .heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
 .heading h1 { font-size: 18px; font-weight: 500; letter-spacing: -.4px; }
 .heading > span { font-size: 11px; color: var(--mj-soft); }
 .indexPicker { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .indexPicker button { border: 0; border-bottom: 2px solid transparent; padding: 4px 0; color: var(--mj-soft); background: transparent; font-size: 12px; }
+.indexPicker button span { display:block; font: 500 11px/1.5 ui-monospace, monospace; }
 .indexPicker button[aria-pressed="true"] { color: var(--mj-ink); border-bottom-color: var(--mj-ink); font-weight: 600; }
 .notices { padding: 12px 28px; border-bottom: 1px solid var(--mj-rule); color: var(--mj-amber); font-size: 12px; }
-.power { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px 24px; padding: 20px 28px; background: var(--mj-band); border-bottom: 1px solid var(--mj-rule); }
+.power { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px 24px; padding: 20px; background: var(--mj-band); border-radius: 10px; margin-bottom: 20px; }
 .powerName { display: flex; align-items: center; gap: 7px; }
 .powerName h2 { font-size: 13px; font-weight: 500; }
 .powerState { color: var(--mj-tone); font-size: 25px; font-weight: 500; letter-spacing: -.8px; margin-top: 3px; }
@@ -62,6 +95,10 @@
 .streak i { flex: 1; background: var(--mj-rule); }
 .streak i[data-filled="true"] { background: var(--mj-brand); }
 .powerProgress { grid-column: 1/-1; border-top: 1px solid var(--mj-rule); padding-top: 12px; font-size: 12px; }
+.powerProgress > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; list-style: none; }
+.powerProgress > summary::-webkit-details-marker { display: none; }
+.powerProgress > summary svg { flex: none; }
+.powerProgress[open] > summary svg { transform: rotate(180deg); }
 .powerProgress > p + p { margin-top: 5px; }
 .powerProgress strong { font-weight: 500; }
 .powerProgress ul { margin: 7px 0; padding-left: 18px; color: var(--mj-soft); }
@@ -98,7 +135,8 @@
 .price > span { color: var(--mj-tone); font-size: 13px; }
 .quoteDate { margin-top: 3px !important; font-size: 11px; color: var(--mj-soft); }
 .journal .chart { border: 0; padding: 12px 0 0; border-radius: 0; box-shadow: none; background: var(--mj-paper); }
-.chart :global([data-chart-surface="true"]) { height: 360px; border: 0; border-radius: 0; background: var(--mj-paper); }
+.chart:not([data-chart-fullscreen="true"]) :global([data-chart-surface="true"]) { height: 360px; }
+.chart :global([data-chart-surface="true"]) { border: 0; border-radius: 0; background: var(--mj-paper); }
 .chart :global([data-chart-readout="true"]) { color: var(--mj-ink); background: var(--mj-paper); border-color: var(--mj-rule); box-shadow: none; border-radius: 0; }
 .chart :global([data-chart-toolbar="true"]) { flex-wrap: wrap; }
 .chart button { color: var(--mj-soft); }
@@ -141,6 +179,9 @@
 .ruleGrid h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
 .ruleGrid h3 > span { color: var(--mj-tone); font-size: 11px; }
 .ruleGrid p { color: var(--mj-soft); font-size: 12px; }
+.cycleHistory { max-height: 24rem; overflow: auto; list-style: none; margin: 0 0 12px; padding: 0; }
+.cycleHistory li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 12px; }
+.cycleHistory time, .cycleHistory small { color: var(--mj-soft); }
 .cycleDetails { padding: 0 0 17px; font-size: 12px; color: var(--mj-soft); }
 .cycleDetails p + p { margin-top: 8px; }
 .distanceTable { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
@@ -192,6 +233,9 @@
   .powerState { font-size: 23px; }
   .powerDate { flex-basis: 100%; }
   .hero { grid-template-columns: 1fr; gap: 24px; }
+  .chart:not([data-chart-fullscreen="true"]) { margin-inline: -12px; }
+  .chart:not([data-chart-fullscreen="true"]) :global([data-chart-surface="true"]) { height: clamp(400px, 62svh, 520px); }
+  .chart :global([data-chart-toolbar="true"]) { justify-content: flex-start; }
   .headline { font-size: clamp(48px, 10cqi, 72px); }
   .action { max-width: none; }
   .markerGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -218,5 +262,67 @@
 @media (pointer: coarse) {
   .indexPicker button, .periods button { min-height: 44px; }
   .periods button { min-width: 36px; }
-  .scoreSummary, .rules > summary, .warnings summary { min-height: 44px; }
+  .scoreSummary, .rules > summary, .warnings summary, .powerProgress > summary, .powerRules summary { min-height: 44px; }
 }
+
+.recovery { margin-top: 16px; padding: 11px 14px; border-inline-start: 3px solid var(--mj-brand); background: var(--mj-band); font-size: 12px; }
+.recovery h3 { font-size: 14px; font-weight: 600; }
+.recovery p { margin-top: 5px; }
+.recovery ul { list-style: disc; margin: 3px 0 0; padding-inline-start: 18px; color: var(--mj-soft); }
+
+.signalToolbar { padding-block: 9px; row-gap: 0; }
+.signalToolbar h2 { font-size: 16px; font-weight: 500; }
+.signalRefresh { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; color: var(--mj-brand); font-size: 12px; }
+.signalGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding-block: 22px; align-items: start; }
+.signalGroup { min-width: 0; border-block-start: 2px solid var(--mj-tone); }
+.signalHeading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 14px 0; }
+.signalHeading > span { color: var(--mj-tone); font-size: 11px; padding-top: 5px; }
+.signalHeading h2 { font: 400 clamp(25px, 3.4cqi, 37px)/1.07 "Market Journal Serif", Georgia, serif; }
+.signalHeading p, .signalEmpty { color: var(--mj-soft); font-size: 12px; }
+.signalHeading p { margin-top: 5px; }
+.signalHeading > strong { color: var(--mj-tone); text-align: end; font-size: 25px; font-weight: 500; line-height: 1; }
+.signalHeading small { display: block; font: 400 11px/1.6 "Market Journal Sans", sans-serif; }
+.signalList { margin: 0; padding: 0; list-style: none; }
+.signalList li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 5px 12px; border-top: 1px solid var(--mj-rule); padding: 10px 0; }
+.signalList li > div { flex: 1 1 190px; min-width: 0; }
+.signalList h3 { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.signalList p { color: var(--mj-soft); font-size: 12px; overflow-wrap: anywhere; }
+.signalList li > span { display: inline-flex; align-items: center; gap: 6px; color: var(--mj-tone); font-size: 11px; white-space: nowrap; }
+.signalList .dot { width: 6px; height: 6px; }
+.signalEmpty { padding: 8px 0 14px; }
+.signalMetrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 6px 0 12px; }
+.signalMetrics dt { font-size: 12px; }
+.signalMetrics dd { color: var(--mj-tone, var(--mj-soft)); font-size: 11px; overflow-wrap: anywhere; }
+@container market-journal (max-width: 740px) { .signalGrid { grid-template-columns: minmax(0, 1fr); } }
+
+.signedPercent { color: var(--mj-tone); font-weight: 600; }
+
+.signalMetrics dd.indexComparison { color: var(--mj-ink); }
+.categoryHeader { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
+.categoryHeader > span { color: var(--mj-brand); font-size: 11px; padding-top: 6px; }
+.categoryHeader h2 { font: 400 clamp(29px, 4cqi, 45px)/1.08 "Market Journal Serif", Georgia, serif; overflow-wrap: break-word; }
+.categoryHeader p, .categoryMeta .muted { font-size: 12px; color: var(--mj-soft); }
+.categoryHeader p { margin-top: 5px; }
+.categoryMeta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; padding-block: 14px; }
+.categoryValue { color: var(--mj-tone, var(--mj-ink)); font-size: clamp(23px, 3.4cqi, 34px); font-weight: 500; }
+.categoryRows { min-width: 0; padding-bottom: 14px; }
+.categoryRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(75px, 29%) 15px; gap: 10px; align-items: start; padding: 12px 0; border-top: 1px solid var(--mj-rule); list-style: none; }
+.categoryRow::-webkit-details-marker { display: none; }
+.categoryRow svg { margin-top: 4px; color: var(--mj-soft); }
+.categoryDetails[open] > summary svg { transform: rotate(180deg); }
+.categoryCopy, .categoryReading { min-width: 0; overflow-wrap: anywhere; }
+.categoryCopy h3, .categoryCopy strong { font-size: 13px; font-weight: 600; }
+.categoryCopy small, .categoryReading small, .categoryMetric small { display: block; color: var(--mj-soft); font-size: 11px; line-height: 1.5; }
+.categoryReading { color: var(--mj-tone, var(--mj-ink)); text-align: end; font-size: 13px; }
+.categoryReading strong { display: block; }
+.categoryMetric { background: var(--mj-band); padding: 8px 10px; min-width: 0; }
+.sentimentMetrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.sentimentMetrics .categoryRow { grid-template-columns: minmax(0, 1fr) minmax(70px, 33%); }
+.volatilityChart { padding-block: 12px 18px; border-top: 1px solid var(--mj-rule); }
+.volatilityGuide { background: var(--mj-band); padding: 10px 14px; font-size: 12px; }
+.volatilityGuide p { margin-top: 5px; }
+.breadthProgress { background: var(--mj-band); padding: 10px 14px; margin-bottom: 12px; font-size: 12px; }
+.breadthProgress progress { display: block; width: 100%; margin-top: 6px; accent-color: var(--mj-brand); }
+@container market-journal (max-width: 740px) { .sentimentMetrics { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+.homeIndexCard { display: grid; gap: 7px; padding: 16px; border: 1px solid var(--mj-rule, #e3e8ef); border-radius: 10px; background: var(--mj-paper, white); }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -85,8 +86,10 @@ def test_cash_reaches_universe_membership_without_second_reserved_word_filter(mo
     # Exercise the real fetch, service, and repository normalization against an
     # isolated in-memory session double; neither HTTP nor a database is used.
     names = {**LISTED_NAMES, **{f"ZZZ{i}": f"Example {i} Inc. - Common Stock" for i in range(500)}}
-    nasdaq_text = _nasdaq_text(names)
-    other_text = f"{OTHER_HEADER}\nBRK.B|Berkshire Hathaway Inc. Class B|N|BRK.B|N|100|N|BRK.B"
+    footer = "\nFile Creation Time: 1106202618:01|||||||"
+    nasdaq_text = _nasdaq_text(names) + footer
+    other_rows = [f"YYY{i}|Example {i} Inc. Common Stock|N|YYY{i}|N|100|N|YYY{i}" for i in range(500)]
+    other_text = "\n".join([OTHER_HEADER, "BRK.B|Berkshire Hathaway Inc. Class B|N|BRK.B|N|100|N|BRK.B", *other_rows]) + footer
 
     def fake_get(url: str, **kwargs):
         assert url in nasdaq_trader.NASDAQ_LISTED_URLS + nasdaq_trader.OTHER_LISTED_URLS
@@ -118,6 +121,8 @@ def test_cash_reaches_universe_membership_without_second_reserved_word_filter(mo
 
     session = Session()
     monkeypatch.setattr(nasdaq_trader.requests, "get", fake_get)
+    monkeypatch.setattr(universe_service, "completed_us_market_session",
+                        lambda: SimpleNamespace(date=date(2026, 11, 6)))
     monkeypatch.setattr(universe_repository, "SessionLocal", lambda: session)
     monkeypatch.setattr(universe_repository, "get_universe_status", lambda key: None)
 
@@ -128,5 +133,5 @@ def test_cash_reaches_universe_membership_without_second_reserved_word_filter(mo
     assert set(LISTED_NAMES) <= members
     assert instruments["CASH"].name == LISTED_NAMES["CASH"]
     assert instruments["CASH"].metadata_json["nasdaq_listing"]["classification_source"] == "nasdaq_trader"
-    assert result["member_count"] == 504
+    assert result["member_count"] == 1004
     assert session.committed is True

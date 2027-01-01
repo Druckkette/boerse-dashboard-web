@@ -401,3 +401,16 @@ def _bars(*, price_scale: float, volume_scale: float) -> list[StockAssessmentBar
             )
         )
     return bars
+
+
+def test_volume_ratio_uses_fifty_complete_prior_sessions() -> None:
+    from dataclasses import replace
+
+    bars = _bars(price_scale=1, volume_scale=1)[-51:]
+    bars[-1] = replace(bars[-1], volume=6_000_000)
+    assert compute_stock_assessment("TEST", bars).metrics.volume_ratio_50d == 3
+    assert compute_stock_assessment("TEST", bars[1:]).metrics.volume_ratio_50d is None
+    for index in (0, -1):
+        incomplete = bars.copy()
+        incomplete[index] = replace(incomplete[index], volume=None)
+        assert compute_stock_assessment("TEST", incomplete).metrics.volume_ratio_50d is None

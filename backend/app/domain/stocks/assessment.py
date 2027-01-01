@@ -1058,8 +1058,12 @@ def _compute_metrics(
     atr = _atr(df, 21)
     atr_value = _safe_float(atr.iloc[-1]) if len(atr) else None
     atr_pct = (atr_value / price * 100) if atr_value is not None and price else None
-    avg_volume_50 = _safe_float(volume.rolling(50, min_periods=20).mean().iloc[-1])
-    volume_ratio_50d = _safe_float(volume.iloc[-1] / avg_volume_50) if avg_volume_50 else None
+    # The observed session cannot dilute its own reference volume. A zero
+    # can also denote a missing provider value in _coerce_bars_to_frame.
+    reference = volume.iloc[-51:-1]
+    volume_ratio_50d = None
+    if len(reference) == 50 and (reference > 0).all() and volume.iloc[-1] > 0:
+        volume_ratio_50d = _safe_float(volume.iloc[-1] / reference.mean())
     avg_volume_20 = _safe_float(volume.tail(20).mean())
     dollar_volume_mio = avg_volume_20 * price / 1_000_000 if avg_volume_20 is not None and price else None
     high_52w = _safe_float(high.rolling(252, min_periods=50).max().iloc[-1])
@@ -2450,10 +2454,12 @@ def _normalize_roe_history(value: Any) -> list[dict[str, Any]]:
         if not isinstance(item, Mapping):
             continue
         fiscal_year = str(item.get("fiscal_year") or item.get("label") or item.get("year") or "").strip()
+        capital = _safe_float(item.get("shareholders_equity", item.get("previous")))
+        valid = not item.get("flag") and (capital is None or capital > 0)
         history.append(
             {
                 "fiscal_year": fiscal_year,
-                "roe_pct": _safe_float(item.get("roe_pct", item.get("growth_pct"))),
+                "roe_pct": _safe_float(item.get("roe_pct", item.get("growth_pct"))) if valid else None,
                 "net_income": _safe_float(item.get("net_income", item.get("current"))),
                 "shareholders_equity": _safe_float(item.get("shareholders_equity", item.get("previous"))),
                 "flag": item.get("flag"),

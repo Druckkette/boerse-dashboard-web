@@ -3,7 +3,8 @@ from datetime import date
 from sqlalchemy import select
 from app.db.session import SessionLocal
 from app.db.models import DailyStockOpportunity, StockAssessmentSnapshot
-from app.repositories import prices, fundamentals, relative_strength, sec13f
+from app.repositories import prices, fundamentals, sec13f
+from app.services.relative_strength import get_stock_rs_rating
 from app.services.assessment_version import calculation_identity
 from app.services.stocks import _assessment_score_weights
 from app.services.market_calendar import previous_us_market_session_date
@@ -38,7 +39,7 @@ def provenance(ticker: str) -> dict:
             source=(metadata.get("data_sources") or {}).get(key) or (fundamental.source if fundamental else None),
             observation_date=fundamental.as_of.isoformat() if fundamental else None, period=fundamental.fiscal_period if fundamental else None,
             retrieved_at=metadata.get("retrieved_at") or metadata.get("fetched_at"), formula=formula))
-    rs = read("rs", lambda: relative_strength.get_latest_rs_rating(ticker))
+    rs = read("rs", lambda: get_stock_rs_rating(ticker))
     fields.append(dict(key="rs", label="RS-Rating", value=rs.rating if rs else None, unit="Rating", source=rs.source if rs else None,
         observation_date=rs.date.isoformat() if rs else None, period=None, retrieved_at=None,
         formula=f"{rs.method}; Vergleichsmenge {rs.universe_size}" if rs else "Keine gespeicherte Ratinggrundlage."))

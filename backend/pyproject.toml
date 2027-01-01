@@ -19,6 +19,7 @@ dependencies = [
     "pydantic-settings>=2.7.0",
     "redis>=5.2.0",
     "reportlab==4.4.10",
+    "pywebpush==2.5.0",
     "requests>=2.32.0",
     "sqlalchemy>=2.0.36",
     "uvicorn[standard]>=0.34.0",
@@ -50,9 +51,12 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
 
+[tool.ruff.lint.per-file-ignores]
+"app/vendor/fred_rs/core.py" = ["E722"] # Preserve the copied upstream function body.
+
 [tool.setuptools.packages.find]
 include = ["app*"]
 exclude = ["alembic*"]
 
 [tool.setuptools.package-data]
-app = ["beta_api_policy.json", "research/public/*.json", "research/public/*.csv"]
+app = ["beta_api_policy.json", "research/public/*.json", "research/public/*.csv", "vendor/fred_rs/LICENSE", "vendor/fred_rs/NOTICE"]

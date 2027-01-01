@@ -1,6 +1,6 @@
 # boerse-dashboard-web
 
-API-first migration scaffold for the existing `boerse-dashboard` Streamlit app.
+For the shared Mac mini dashboard, see [deployment and role checks](infra/mini/README.md) and [personal accounts](docs/mitglieder-beta.md). Use the shared release script for the dashboard and all workers. The local development stack below is separate.
 
 The old Streamlit repository remains a read-only reference for business logic, data models, rules and tests. This repository is a separate target architecture: Next.js frontend, FastAPI backend, Postgres, Redis and isolated worker processes. There is intentionally no Streamlit dependency here.
 
@@ -174,9 +174,13 @@ For the NAS, "current" is implemented by data class rather than by reloading eve
   snapshot date, so rankings never collapse to a partially refreshed subset.
 - The RS source in Settings is effective end to end: `computed` derives RS from the current local
   Price Cache; `csv_latest` imports the daily `Fred6725/rs-log` GitHub CSV. Its GitHub update
-  timestamp is mapped to the preceding US trading day. One US session of provider lag is accepted;
-  older files are reported as stale. Because this provider maintains its own universe, external RS
-  freshness requires at least 4,000 dated ratings instead of local-universe coverage.
+  timestamp is mapped to the latest completed US trading session. The Mac mini imports that
+  revision independently of the price cache at 07:30 Europe/Berlin, Tuesday through Saturday.
+  External RS freshness allows one US session of provider lag and requires at least 4,000 dated
+  ratings. Local coverage is reported separately as the intersection with the active US universe.
+- The US universe is assembled from Nasdaq Trader's `nasdaqlisted.txt` and `otherlisted.txt`.
+  `backend/app/data_sources/nasdaq_trader.py` defines the source URLs, and
+  `backend/app/services/universes.py` applies the local classification and membership rules.
 - At 15:50 and 22:20 the Earnings Calendar is refreshed from Nasdaq's public calendar for the
   rolling next 35 days. If Nasdaq has no usable dates, tracked stocks use Yahoo; FMP is an optional
   final fallback. Stored EPS and revenue estimates are optional and are not required by rankings.

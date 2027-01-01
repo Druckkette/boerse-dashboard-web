@@ -10,6 +10,8 @@ import pandas as pd
 
 
 RS_METHOD_UNIVERSE_PERCENTILE = "universe_percentile"
+RS_PRICE_BASIS_VERSION = 3
+RS_RATING_MODEL = "fred_rs_compatible_v3"
 DEFAULT_RS_WINDOWS: tuple[tuple[int, float], ...] = ((63, 0.4), (126, 0.2), (189, 0.2), (252, 0.2))
 
 
@@ -40,11 +42,16 @@ class RelativeStrengthLine:
 def compute_relative_strength_line(
     stock_points: Sequence[Any],
     benchmark_points: Sequence[Any],
+    *,
+    verified_stock_jumps: set[str] | None = None,
+    verified_benchmark_jumps: set[str] | None = None,
 ) -> RelativeStrengthLine | None:
     """Calculate one stock's technical RS line without deriving a universe rank."""
 
     stock_close = _coerce_close_series(stock_points)
     benchmark_close = _coerce_close_series(benchmark_points)
+    if _unverified_jump(stock_close, verified_stock_jumps) or _unverified_jump(benchmark_close, verified_benchmark_jumps):
+        return None
     raw_rs = _build_relative_strength_line(stock_close, benchmark_close, normalize_to=None)
     plot_rs = _build_relative_strength_line(stock_close, benchmark_close, normalize_to=100.0)
     if raw_rs is None or plot_rs is None or plot_rs.empty:
@@ -59,102 +66,80 @@ def compute_relative_strength_ratings(
     series: Mapping[str, Sequence[Any]],
     *,
     benchmark_ticker: str = "SPY",
-    windows: tuple[tuple[int, float], ...] = DEFAULT_RS_WINDOWS,
-    min_common_points: int = 80,
-    max_staleness_days: int = 4,
+    technical_series: Mapping[str, Sequence[Any]] | None = None,
+    verified_jumps: Mapping[str, set[str]] | None = None,
 ) -> list[RelativeStrengthRating]:
-    """Compute universe-percentile RS ratings from cached close series.
+    """Fred's exact scorer/rank on Yahoo auto_adjust=True input prices.
 
-    This mirrors the old Streamlit approach conceptually:
-    stock/benchmark relative-strength lines are scored across 3/6/9/12 month
-    windows and then converted to 1-99 percentile ratings across the universe.
+    Technical stock/benchmark lines remain separate and may use the shared
+    OHLC cache. No extra jump, full-year or calendar-alignment filters modify
+    Fred's rating population. Missing sector/industry is filtered by the loader.
     """
+    from app.vendor.fred_rs.core import SOURCE_REVISION, relative_strength, percentiles
 
-    clean_benchmark = benchmark_ticker.strip().upper()
-    benchmark_close = _coerce_close_series(series.get(clean_benchmark) or [])
-    if benchmark_close.empty:
+    benchmark_ticker = benchmark_ticker.strip().upper()
+    benchmark = _coerce_close_series(series.get(benchmark_ticker) or [])
+    if len(benchmark) < 120:
         return []
-    benchmark_as_of = benchmark_close.index[-1]
-    required_common_points = max(
-        min_common_points,
-        max((lookback for lookback, _weight in windows), default=0) + 1,
-    )
-
-    scored_rows: list[dict[str, Any]] = []
-    for raw_ticker, points in series.items():
-        ticker = raw_ticker.strip().upper()
-        if not ticker or ticker == clean_benchmark:
+    technical = technical_series if technical_series is not None else series
+    technical_benchmark = _coerce_close_series(technical.get(benchmark_ticker) or [])
+    verified_jumps = verified_jumps or {}
+    scored = []
+    for ticker, points in series.items():
+        ticker = ticker.strip().upper()
+        if ticker == benchmark_ticker:
             continue
-
-        stock_close = _coerce_close_series(points)
-        raw_rs = _build_relative_strength_line(stock_close, benchmark_close, normalize_to=None)
-        if raw_rs is None or len(raw_rs) < required_common_points:
+        close = _coerce_close_series(points)
+        if len(close) < 120:
             continue
-        if (benchmark_as_of - raw_rs.index[-1]).days > max(0, max_staleness_days):
+        score = relative_strength(close, benchmark)
+        if not np.isfinite(score) or score >= 590:
             continue
-
-        score = _weighted_rs_score(raw_rs, windows=windows)
-        if score is None:
-            continue
-
-        plot_rs = _build_relative_strength_line(stock_close, benchmark_close, normalize_to=100.0)
-        metadata = _build_metadata(stock_close, raw_rs, plot_rs)
-        scored_rows.append(
-            {
-                "ticker": ticker,
-                "date": raw_rs.index[-1].date(),
-                "score": float(score),
-                "metadata": metadata,
-                "horizon_scores": {
-                    "3m": _return_pct(raw_rs, 63),
-                    "6m": _return_pct(raw_rs, 126),
-                    "12m": _return_pct(raw_rs, 252),
-                },
-            }
-        )
-
-    if not scored_rows:
+        stock_technical = _coerce_close_series(technical.get(ticker) or [])
+        metadata = {}
+        if (not technical_benchmark.empty and not stock_technical.empty
+            and not _unverified_jump(stock_technical, verified_jumps.get(ticker))
+            and not _unverified_jump(technical_benchmark, verified_jumps.get(benchmark_ticker))):
+            raw_rs = _build_relative_strength_line(stock_technical, technical_benchmark, normalize_to=None)
+            plot_rs = _build_relative_strength_line(stock_technical, technical_benchmark, normalize_to=100.0)
+            if raw_rs is not None and plot_rs is not None:
+                metadata = _build_metadata(stock_technical, raw_rs, plot_rs)
+        metadata.update({
+            "rs_rating_model": RS_RATING_MODEL,
+            "fred_source_revision": SOURCE_REVISION,
+            "rs_rating_basis": "yahoo_auto_adjust_true",
+            "fred_windows_closes": [63, 126, 189, 252],
+            "fred_price_as_of": close.index[-1].date().isoformat(),
+        })
+        scored.append({"ticker": ticker, "score": score, "metadata": metadata,
+                       "returns": {h: _return_pct(close, n) for h, n in (("3m", 63), ("6m", 126), ("12m", 252))}})
+    if not scored:
         return []
-
-    score_series = pd.Series({row["ticker"]: row["score"] for row in scored_rows}, dtype=float)
-    percentile_ranks = score_series.rank(pct=True, method="average")
-    universe_size = int(len(score_series))
-    horizon_ranks: dict[str, pd.Series] = {}
-    for horizon in ("3m", "6m", "12m"):
-        values = {
-            str(row["ticker"]): float(row["horizon_scores"][horizon])
-            for row in scored_rows
-            if row["horizon_scores"][horizon] is not None
-        }
-        horizon_ranks[horizon] = pd.Series(values, dtype=float).rank(pct=True, method="average")
-
-    ratings: list[RelativeStrengthRating] = []
-    for row in scored_rows:
-        ticker = str(row["ticker"])
-        percentile = float(percentile_ranks.loc[ticker] * 100)
-        rating = int(np.clip(round(float(percentile_ranks.loc[ticker]) * 99), 1, 99))
-        metadata = dict(row["metadata"])
-        for horizon, ranks in horizon_ranks.items():
-            if ticker not in ranks.index:
-                continue
-            horizon_percentile = float(ranks.loc[ticker] * 100)
-            metadata[f"rs_{horizon}_percentile"] = horizon_percentile
-            metadata[f"rs_{horizon}_rating"] = int(np.clip(round(float(ranks.loc[ticker]) * 99), 1, 99))
-            metadata[f"rs_{horizon}_universe_size"] = int(len(ranks))
-        ratings.append(
-            RelativeStrengthRating(
-                ticker=ticker,
-                date=row["date"],
-                rating=rating,
-                score=float(row["score"]),
-                percentile=percentile,
-                method=RS_METHOD_UNIVERSE_PERCENTILE,
-                universe_size=universe_size,
-                metadata=metadata,
-            )
-        )
-
-    return sorted(ratings, key=lambda item: (item.rating, item.score), reverse=True)
+    scores = pd.Series({row["ticker"]: row["score"] for row in scored}, dtype=float)
+    ranks = percentiles(scores)
+    horizon_ranks = {
+        h: pd.Series({row["ticker"]: row["returns"][h] for row in scored if row["returns"][h] is not None}, dtype=float).rank(pct=True)
+        for h in ("3m", "6m", "12m")
+    }
+    result = []
+    for row in scored:
+        ticker = row["ticker"]
+        if pd.isna(ranks.loc[ticker]):
+            continue
+        percentile = int(ranks.loc[ticker])
+        metadata = row["metadata"]
+        metadata["fred_raw_percentile"] = percentile
+        for horizon, hr in horizon_ranks.items():
+            if ticker in hr.index:
+                metadata[f"rs_{horizon}_percentile"] = float(hr.loc[ticker] * 100)
+                metadata[f"rs_{horizon}_rating"] = int(np.clip(round(float(hr.loc[ticker]) * 99), 1, 99))
+                metadata[f"rs_{horizon}_universe_size"] = len(hr)
+        result.append(RelativeStrengthRating(
+            ticker=ticker, date=benchmark.index[-1].date(), rating=max(1, percentile),
+            score=float(row["score"]), percentile=float(percentile), method="fred_rs",
+            universe_size=len(scores), metadata=metadata,
+        ))
+    return sorted(result, key=lambda item: (item.rating, item.score), reverse=True)
 
 
 def _coerce_close_series(points: Sequence[Any]) -> pd.Series:
@@ -168,7 +153,7 @@ def _coerce_close_series(points: Sequence[Any]) -> pd.Series:
         if pd.isna(timestamp):
             continue
         close_value = pd.to_numeric(close, errors="coerce")
-        if pd.isna(close_value) or float(close_value) <= 0:
+        if not np.isfinite(close_value) or float(close_value) <= 0:
             continue
         values.append((pd.Timestamp(timestamp).normalize(), float(close_value)))
 
@@ -179,6 +164,12 @@ def _coerce_close_series(points: Sequence[Any]) -> pd.Series:
     closes = [item[1] for item in values]
     series = pd.Series(closes, index=pd.DatetimeIndex(index), dtype=float)
     return series[~series.index.duplicated(keep="last")].sort_index().dropna()
+
+
+def _unverified_jump(series: pd.Series, verified: set[str] | None) -> bool:
+    ratios = series / series.shift()
+    jumps = ratios.index[(ratios >= 3) | (ratios <= 1 / 3)]
+    return any(day.date().isoformat() not in (verified or ()) for day in jumps)
 
 
 def _build_relative_strength_line(
@@ -205,32 +196,6 @@ def _build_relative_strength_line(
             rs_line = rs_line / base * float(normalize_to)
 
     return rs_line
-
-
-def _weighted_rs_score(
-    rs_line: pd.Series,
-    *,
-    windows: tuple[tuple[int, float], ...],
-) -> float | None:
-    series = pd.to_numeric(rs_line, errors="coerce").dropna()
-    if len(series) < 80:
-        return None
-
-    last = float(series.iloc[-1])
-    score = 0.0
-    weight_sum = 0.0
-    for lookback, weight in windows:
-        if len(series) <= lookback:
-            continue
-        previous = float(series.iloc[-lookback - 1])
-        if previous == 0 or np.isnan(previous):
-            continue
-        score += ((last / previous) - 1.0) * weight
-        weight_sum += weight
-
-    if weight_sum == 0:
-        return None
-    return score / weight_sum
 
 
 def _build_metadata(stock_close: pd.Series, raw_rs: pd.Series, plot_rs: pd.Series | None) -> dict[str, Any]:

@@ -29,9 +29,9 @@ from app.repositories.sec13f import Institutional13FTrendRow, Sec13FRepositoryUn
 from app.repositories.stock_assessments import (
     StockAssessmentRepositoryUnavailable,
 )
-from app.services.relative_strength import configured_rs_source
+from app.services.relative_strength import configured_rs_source, get_stock_rs_rating, rating_metadata, validated_local_rating
 from app.services.assessment_quality import dependency_quality
-from app.services.market_calendar import price_is_current
+from app.services.market_calendar import completed_us_market_session, price_is_current
 from app.services.settings import get_app_settings
 from app.schemas import (
     StockEarningsWarning,
@@ -98,7 +98,7 @@ def get_stock_signal_changes(ticker: str) -> StockSignalChangesResponse:
     if len(bars) < 51:
         return StockSignalChangesResponse(ticker=clean, current_as_of="", changes=[])
     try:
-        rs_row = rs_repository.get_latest_rs_rating(clean, source=configured_rs_source())
+        rs_row = get_stock_rs_rating(clean)
     except RelativeStrengthRepositoryUnavailable:
         rs_row = None
     fundamentals = _fundamentals_context(_safe_latest_fundamentals(clean))
@@ -203,7 +203,7 @@ def get_stock_assessment(ticker: str) -> StockAssessmentResponse:
         bars = []
 
     try:
-        rs_row = rs_repository.get_latest_rs_rating(clean, source=configured_rs_source())
+        rs_row = get_stock_rs_rating(clean)
     except RelativeStrengthRepositoryUnavailable:
         rs_row = None
 
@@ -327,8 +327,9 @@ def _compute_stock_assessment_ranking(*, limit: int = 120) -> StockAssessmentRan
     clean_limit = max(1, min(500, limit))
     try:
         source = configured_rs_source()
-        total_count = rs_repository.count_latest_rs_ratings(source=source)
-        rs_rows = rs_repository.list_latest_rs_ratings(limit=clean_limit, source=source)
+        total_count, rs_rows = rs_repository.ranked_rs_ratings(
+            source=source, limit=clean_limit, session_date=completed_us_market_session().date,
+        )
     except RelativeStrengthRepositoryUnavailable:
         total_count = 0
         rs_rows = []
@@ -439,14 +440,15 @@ def _rs_context(
 ) -> dict:
     if row is None:
         return {}
-    metadata = dict(row.metadata_json or {})
     if row.source != "computed" and computed_row is None and load_computed:
         try:
-            computed_row = rs_repository.get_latest_rs_rating(row.ticker, source="computed")
+            computed_row = validated_local_rating(
+                rs_repository.get_latest_rs_rating(row.ticker, source="computed", snapshot_only=True),
+                min_date=completed_us_market_session().date,
+            )
         except RelativeStrengthRepositoryUnavailable:
             computed_row = None
-    if row.source != "computed" and computed_row is not None:
-        metadata = {**dict(computed_row.metadata_json or {}), **metadata}
+    metadata = rating_metadata(row, computed_row)
     return {
         "rating": row.rating,
         "as_of": row.date.isoformat(),
@@ -509,7 +511,7 @@ def _build_assessment_result(ticker: str) -> tuple[StockAssessmentResult, RsRati
         bars = []
 
     try:
-        rs_row = rs_repository.get_latest_rs_rating(clean, source=configured_rs_source())
+        rs_row = get_stock_rs_rating(clean)
     except RelativeStrengthRepositoryUnavailable:
         rs_row = None
 
@@ -578,6 +580,7 @@ def _load_assessment_inputs(
             primary_rs_rows = rs_repository.get_latest_rs_ratings_for_tickers(
                 clean_tickers,
                 source=selected_source,
+                snapshot_only=True,
             )
         except RelativeStrengthRepositoryUnavailable:
             if strict:
@@ -587,7 +590,7 @@ def _load_assessment_inputs(
         computed_rs_rows = (
             primary_rs_rows
             if selected_source == "computed"
-            else rs_repository.get_latest_rs_ratings_for_tickers(clean_tickers, source="computed")
+            else rs_repository.get_latest_rs_ratings_for_tickers(clean_tickers, source="computed", snapshot_only=True)
         )
     except RelativeStrengthRepositoryUnavailable:
         if strict:
@@ -596,6 +599,7 @@ def _load_assessment_inputs(
 
     results = []
     score_weights = _assessment_score_weights()
+    min_local_date = completed_us_market_session().date
     try:
         earnings_dates = earnings_repository.next_earnings_dates([
             ticker for ticker, row in fundamentals_by_ticker.items()
@@ -606,12 +610,18 @@ def _load_assessment_inputs(
             raise
         earnings_dates = {}
     for ticker in clean_tickers:
-        rs_row = primary_rs_rows.get(ticker)
+        computed_row = validated_local_rating(computed_rs_rows.get(ticker), min_date=min_local_date)
+        csv_row = primary_rs_rows.get(ticker) if selected_source == "csv_latest" else None
+        rs_row = csv_row if csv_row and csv_row.source == "csv_latest" and csv_row.rating is not None else computed_row
         rs_context = _rs_context(
             rs_row,
-            computed_row=computed_rs_rows.get(ticker),
+            computed_row=computed_row,
             load_computed=False,
         )
+        if not rs_context and computed_rs_rows.get(ticker):
+            rejected = computed_rs_rows[ticker]
+            rs_context = {"source": "computed", "as_of": (rejected.metadata_json or {}).get("fred_price_as_of"),
+                          "rating_date": rejected.date.isoformat(), "invalid_rating": True}
         context = _fundamentals_context(
             fundamentals_by_ticker.get(ticker), load_earnings=False, next_earnings=earnings_dates.get(ticker),
         )

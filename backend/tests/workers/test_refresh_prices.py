@@ -12,6 +12,29 @@ def reset_jobs(monkeypatch) -> None:
     monkeypatch.setattr(refresh_prices_module, "refresh_portfolio_curve_prices", lambda: {"ok": True})
 
 
+def test_split_basis_job_republishes_local_rs_for_the_full_universe(monkeypatch) -> None:
+    from app.services import chart_price_repair, relative_strength
+
+    monkeypatch.setattr(refresh_prices_module, "list_suspect_price_bases", lambda **kwargs: [("GOSS", "GOSS")])
+    monkeypatch.setattr(refresh_prices_module, "save_instrument_metadata", lambda *args: None)
+    monkeypatch.setattr(refresh_prices_module, "_wake_price_dependents", lambda rows: None)
+    monkeypatch.setattr(refresh_prices_module, "list_universe_tickers", lambda *, limit: ["AAPL", "GOSS"])
+    monkeypatch.setattr(chart_price_repair, "repair_chart_history", lambda *args, **kwargs: {
+        "records_written": 350, "reason_code": "repaired",
+    })
+    monkeypatch.setattr(relative_strength, "refresh_relative_strength_ratings", lambda *, tickers: {
+        "ok": True, "ratings_count": len(tickers),
+    })
+    payload = {"repair_price_basis": True}
+    job = job_repository.create_job("refresh_prices", payload)
+
+    result = refresh_prices_module.refresh_prices.run(job.job_id, payload)
+
+    assert result["repaired_count"] == 1
+    assert result["relative_strength"]["ratings_count"] == 2
+    assert job_repository.get_job(job.job_id).status == "done"
+
+
 def test_refresh_prices_volatility_preset(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
 
@@ -303,3 +326,30 @@ def test_refresh_prices_marks_job_failed_when_all_tickers_fail(
     assert updated is not None
     assert updated.status == "failed"
     assert updated.error_message == "Kein Ticker konnte aktualisiert werden."
+
+
+def test_candle_repair_checks_only_flagged_symbols_and_preserves_mapping(monkeypatch) -> None:
+    seen = []
+
+    def candidates(*, through, limit):
+        assert limit == 100
+        return [("BRK.B", "BRK-B")]
+
+    def refresh(symbols, **kwargs):
+        seen.extend((item.ticker, item.yahoo_symbol) for item in symbols)
+        assert kwargs["incremental"] is True
+        assert kwargs["overlap_days"] == 7
+        return [{"ticker": "BRK.B", "ok": True, "records_seen": 1, "records_written": 1}]
+
+    monkeypatch.setattr(refresh_prices_module, "list_inconsistent_yahoo_symbols", candidates)
+    monkeypatch.setattr(refresh_prices_module, "refresh_price_cache_for_symbols", refresh)
+    monkeypatch.setattr(refresh_prices_module, "resolve_universe_price_symbols", lambda **kwargs: pytest.fail("Unexpected universe fetch"))
+    monkeypatch.setattr(refresh_prices_module, "refresh_portfolio_curve_prices", lambda: pytest.fail("Unexpected portfolio refresh"))
+    job = job_repository.create_job("refresh_prices", {
+        "repair_inconsistent_yahoo": True, "limit": 500, "incremental": True, "price_overlap_days": 7,
+    })
+
+    result = refresh_prices_module.refresh_prices.run(job.job_id, job.payload)
+
+    assert result["ok"] is True
+    assert seen == [("BRK.B", "BRK-B")]

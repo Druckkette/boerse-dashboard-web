@@ -9,7 +9,20 @@ from app.repositories.relative_strength import RsRatingRow, RsRatingWrite
 from app.services import relative_strength as service
 
 
+def test_computed_refresh_does_not_call_external_rating_import(monkeypatch):
+    expected = {"ok": True, "source": "computed", "ratings_count": 5987}
+    monkeypatch.setattr(service, "configured_rs_source", lambda: "computed")
+    monkeypatch.setattr(service, "refresh_relative_strength_ratings", lambda **kwargs: expected)
+
+    def external_import(**kwargs):
+        raise AssertionError("Computed ratings must not download Fred's CSV")
+
+    monkeypatch.setattr(service, "refresh_external_relative_strength_ratings", external_import)
+    assert service.refresh_selected_relative_strength_ratings() == expected
+
+
 def test_refresh_relative_strength_uses_cached_prices_and_persists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "MIN_FRED_RATINGS", 1)
     stored: list[RsRatingWrite] = []
 
     def fake_load_cached_prices(tickers: list[str], *, start_date: date):
@@ -22,7 +35,8 @@ def test_refresh_relative_strength_uses_cached_prices_and_persists(monkeypatch: 
             "PLTR": _series(0.0003),
         }
 
-    def fake_upsert(rows: list[RsRatingWrite]) -> int:
+    def fake_upsert(rows: list[RsRatingWrite], *, replace_computed_snapshot=False) -> int:
+        assert replace_computed_snapshot
         stored.extend(rows)
         return len(rows)
 
@@ -43,7 +57,11 @@ def test_refresh_relative_strength_uses_cached_prices_and_persists(monkeypatch: 
             for row in sorted(stored, key=lambda item: item.rating, reverse=True)[:limit]
         ]
 
+    from types import SimpleNamespace
+    monkeypatch.setattr(service, "load_fred_price_snapshot", lambda day: SimpleNamespace(
+        series=fake_load_cached_prices(["SPY"], start_date=date.today()-timedelta(days=430)), metadata={"as_of":str(day)}))
     monkeypatch.setattr(service.market_repository, "load_cached_prices", fake_load_cached_prices)
+    monkeypatch.setattr(service, "list_verified_price_jumps", lambda tickers: {})
     monkeypatch.setattr(service.rs_repository, "upsert_rs_ratings", fake_upsert)
     monkeypatch.setattr(service.rs_repository, "list_latest_rs_ratings", fake_latest)
 
@@ -87,7 +105,7 @@ def test_external_rs_refresh_uses_provider_universe(monkeypatch: pytest.MonkeyPa
 def test_targeted_rs_line_refresh_enriches_selected_rating_without_changing_rank(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stored: list[RsRatingWrite] = []
+    stored = []
     selected = RsRatingRow(
         ticker="TWLO",
         name="Twilio",
@@ -101,6 +119,7 @@ def test_targeted_rs_line_refresh_enriches_selected_rating_without_changing_rank
         metadata_json={"external_source": "test"},
     )
     monkeypatch.setattr(service, "configured_rs_source", lambda: "csv_latest")
+    monkeypatch.setattr(service, "list_verified_price_jumps", lambda tickers: {})
     monkeypatch.setattr(
         service.market_repository,
         "load_cached_prices",
@@ -109,22 +128,66 @@ def test_targeted_rs_line_refresh_enriches_selected_rating_without_changing_rank
     monkeypatch.setattr(
         service.rs_repository,
         "get_latest_rs_rating",
-        lambda ticker, source=None: selected,
+        lambda ticker, source=None, snapshot_only=False: selected,
     )
     monkeypatch.setattr(
         service.rs_repository,
-        "upsert_rs_ratings",
-        lambda rows: stored.extend(rows) or len(rows),
+        "update_rs_line",
+        lambda row, metadata: stored.append((row, metadata)) or 1,
     )
 
     result = service.refresh_relative_strength_line_for_ticker("TWLO")
 
     assert result["ok"] is True
     assert result["above_21"] is True
-    assert stored[0].rating == 84
-    assert stored[0].source == "csv_latest"
-    assert stored[0].metadata_json["rs_ema21_last"] is not None
-    assert stored[0].metadata_json["rs_line_data_as_of"] == result["as_of"]
+    row, metadata = stored[0]
+    assert row.rating == 84
+    assert row.source == "csv_latest"
+    assert metadata["rs_ema21_last"] is not None
+    assert metadata["rs_line_data_as_of"] == result["as_of"]
+
+
+def test_missing_fred_symbol_uses_only_a_current_validated_local_rating(monkeypatch) -> None:
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    day = date(2026, 11, 6)
+    computed = RsRatingRow("BRK-B", "Berkshire", day, 77, 0.1, 78, "universe_percentile", "computed", 5000,
+                           {"price_basis_version": service.RS_PRICE_BASIS_VERSION, "data_as_of": day.isoformat(), "fred_price_as_of": day.isoformat()})
+    rows = {"csv_latest": None, "computed": computed}
+    monkeypatch.setattr(service, "configured_rs_source", lambda: "csv_latest")
+    monkeypatch.setattr(service, "completed_us_market_session", lambda: SimpleNamespace(date=day))
+
+    def latest(ticker, *, source, snapshot_only):
+        assert snapshot_only
+        return rows[source]
+
+    monkeypatch.setattr(service.rs_repository, "get_latest_rs_rating", latest)
+    result = service.get_relative_strength_for_ticker("BRK-B")
+    assert result.found and result.source == "computed" and result.item.rating == 77
+
+    rows["csv_latest"] = replace(computed, source="csv_latest", rating=None)
+    assert service.get_stock_rs_rating("BRK-B") == computed
+
+    rows["computed"] = replace(computed, date=day - timedelta(days=1))
+    assert service.get_stock_rs_rating("BRK-B") is None
+    rows["computed"] = replace(computed, metadata_json={})
+    assert not service.get_relative_strength_for_ticker("BRK-B").found
+
+    rows["computed"] = computed
+    rows["csv_latest"] = replace(computed, source="csv_latest", rating=70)
+    result = service.get_relative_strength_for_ticker("BRK-B")
+    assert result.source == "csv_latest" and result.item.rating == 70
+
+
+def test_failed_fred_download_does_not_prevent_own_calculation(monkeypatch) -> None:
+    def unavailable(**kwargs):
+        raise RuntimeError("CSV unavailable")
+
+    monkeypatch.setattr(service, "refresh_external_relative_strength_ratings", unavailable)
+    monkeypatch.setattr(service, "refresh_relative_strength_ratings", lambda **kwargs: {"ok": True, "ratings_count": 40})
+    result = service.refresh_selected_relative_strength_ratings(source="csv_latest")
+    assert result["partial"] and result["technical_lines"]["ratings_count"] == 40
 
 
 def test_external_rs_ranking_accepts_configured_csv_source(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,12 +204,7 @@ def test_external_rs_ranking_accepts_configured_csv_source(monkeypatch: pytest.M
         metadata_json={},
     )
     monkeypatch.setattr(service, "configured_rs_source", lambda: "csv_latest")
-    monkeypatch.setattr(service.rs_repository, "count_latest_rs_ratings", lambda source: 5910)
-    monkeypatch.setattr(
-        service.rs_repository,
-        "list_latest_rs_ratings",
-        lambda limit, source: [row],
-    )
+    monkeypatch.setattr(service.rs_repository, "ranked_rs_ratings", lambda **kwargs: (5910, [row]))
 
     result = service.get_relative_strength_ranking(limit=120)
 
@@ -161,6 +219,26 @@ def test_relative_strength_universe_is_not_truncated_to_5000() -> None:
     assert service._normalize_tickers(tickers) == tickers
 
 
+def test_refresh_uses_completed_fresh_adjusted_snapshot_and_separate_technical_cache(monkeypatch) -> None:
+    from types import SimpleNamespace
+    points = _series(.001)
+    cutoff = points[-2].date
+    captured = {}
+    monkeypatch.setattr(service, "completed_us_market_session", lambda: SimpleNamespace(date=cutoff))
+    monkeypatch.setattr(service.market_repository, "load_cached_prices", lambda *a, **kw: {"SPY": points, "TEST": points})
+    monkeypatch.setattr(service, "list_verified_price_jumps", lambda tickers: {})
+    fresh={"SPY": points[:-1], "TEST": points[:-1]}
+    monkeypatch.setattr(service, "load_fred_price_snapshot", lambda day: SimpleNamespace(series=fresh, metadata={"as_of":str(day)}))
+    def compute(series, **kwargs):
+        assert series is fresh
+        captured.update(kwargs)
+        assert all(point.date <= cutoff for values in kwargs["technical_series"].values() for point in values)
+        return []
+    monkeypatch.setattr(service, "compute_relative_strength_ratings", compute)
+    service.refresh_relative_strength_ratings(tickers=["TEST"])
+    assert "special_distributions" not in captured  # auto_adjust already includes payouts.
+
+
 def _series(daily_growth: float, *, days: int = 320) -> list[ClosePoint]:
     start = date(2025, 1, 1)
     price = 100.0
@@ -169,3 +247,14 @@ def _series(daily_growth: float, *, days: int = 320) -> list[ClosePoint]:
         price *= 1 + daily_growth
         points.append(ClosePoint(date=start + timedelta(days=offset), close=price))
     return points
+
+
+def test_unavailable_central_settings_do_not_switch_to_computed(monkeypatch):
+    def offline():
+        raise service.settings_repository.SettingsRepositoryUnavailable("offline")
+
+    monkeypatch.setattr(service.settings_repository, "read_settings", offline)
+    assert service.get_relative_strength_ranking().source == "missing"
+    assert not service.get_relative_strength_for_ticker("TEST").found
+    with pytest.raises(service.RelativeStrengthRepositoryUnavailable):
+        service.refresh_selected_relative_strength_ratings()

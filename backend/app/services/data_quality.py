@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import FundamentalSnapshot, Instrument, IsinMapping, PriceBar
@@ -62,7 +63,7 @@ def build_data_diagnostics() -> DataDiagnosticsResponse:
                         Instrument.ticker.in_(open_tickers),
                         PriceBar.close.is_not(None),
                     )
-                    .distinct(Instrument.ticker)
+                    .ext(distinct_on(Instrument.ticker))
                     .order_by(Instrument.ticker, PriceBar.date.desc(), PriceBar.fetched_at.desc().nulls_last())
                 ).all()
                 latest_by_ticker = {

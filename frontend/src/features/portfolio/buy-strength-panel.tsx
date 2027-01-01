@@ -1,4 +1,6 @@
 "use client";
+import { GlossaryLabel } from "@/components/ui/explanation";
+
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ShieldCheck } from "lucide-react";
@@ -119,7 +121,7 @@ function Metric({
   const color = tone === "good" ? "text-[#138a57]" : tone === "bad" ? "text-[#c2413b]" : "text-[#172033]";
   return (
     <div className="rounded-[9px] border border-[#e3e8ef] bg-white px-2.5 py-2">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#687386]">{label}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#687386]"><GlossaryLabel text={label} /></div>
       <div className={`mt-0.5 text-sm font-semibold ${color}`}>{value}</div>
     </div>
   );

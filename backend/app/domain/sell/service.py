@@ -1456,11 +1456,13 @@ def _stop_observation(row, quote):
     stop = row.stop_price
     if stop is None and row.stop_pct is not None:
         stop = row.entry_price * (1 - row.stop_pct / 100)
+    # Absolute TR stops are entered in the dashboard's fixed USD display unit.
+    unit = "USD" if row.stop_price is not None and "trade republic" in str(getattr(row, "broker", "")).lower() else row.currency
     source_currency = yahoo_quote_currency(row.ticker)
-    if price is not None and source_currency != row.currency:
+    if price is not None and source_currency != unit:
         source_factor = cached_currency_usd_factor(source_currency)
-        target_factor = cached_currency_usd_factor(row.currency)
+        target_factor = cached_currency_usd_factor(unit)
         price = price * source_factor / target_factor if source_factor and target_factor else None
     return {"identity": row.position_id or f"{row.ticker}:{row.buy_date}", "ticker": row.ticker,
-            "name": row.name, "currency": row.currency, "price": price, "stop": stop,
+            "name": row.name, "currency": unit, "price": price, "stop": stop,
             "quote_at": quote.quote_at.isoformat() if quote and quote.quote_at else None}

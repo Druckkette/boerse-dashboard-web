@@ -17,6 +17,7 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) test
     return route.fulfill({ json: { source: "missing", model: "unavailable", points: [], items: [], rows: [], cash_flows: [], transactions: [], data_status: "missing", message: "Keine gespeicherte Historie" } });
   });
   await page.goto("/portfolio");
+  if (mode === "product" && width === 390) await page.getByRole("button", { name: "TEST Positionsdetails" }).click();
   const stop = page.getByRole("textbox", { name: "TEST Stopp EUR", exact: true }).filter({ visible: true });
   await stop.fill("abc");
   await stop.press("Tab");
@@ -25,7 +26,7 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) test
   await stop.fill(""); await stop.press("Tab"); expect(writes).toEqual([]);
   await page.getByRole("button", { name: "TEST Stopp entfernen", exact: true }).filter({ visible: true }).click();
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toEqual({ stop_price: null });
+  expect(writes[0]).toEqual({ stop_price: null, currency: position.currency });
   await page.locator("summary").filter({ hasText: /^Depotanalyse/ }).click();
   await expect(page.getByText("Simulation des heutigen Bestands", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Szenarien", exact: true }).click();
@@ -41,7 +42,8 @@ for (const mode of ["product", "classic"]) for (const width of [1440, 390]) test
 test("fast Enter uses the new ticker rather than the previous search result", async ({ page }) => {
   await page.route("**/api/v1/stocks/search?**", route => route.fulfill({ json: { query: new URL(route.request().url()).searchParams.get("q"), rows: [{ ticker: "OLD", name: "Old result" }] } }));
   await page.goto("/stocks");
-  const search = page.getByRole("combobox", { name: "Aktie global suchen", exact: true });
+  await expect(page.getByRole("combobox", { name: "Aktie global suchen", exact: true })).toHaveCount(0);
+  const search = page.getByRole("combobox", { name: "Aktie für Bewertung suchen", exact: true });
   await search.fill("OLD");
   await expect(page.getByRole("option").first()).toContainText("OLD");
   await search.fill("NVDA"); await search.press("Enter");
@@ -67,13 +69,13 @@ test("portfolio curve distinguishes a usable simulation from unavailable histori
   });
   await page.goto("/portfolio");
   await expect(page.getByRole("heading", { name: "Simulation des heutigen Bestands", exact: true })).toBeVisible();
-  await expect(page.locator('path[stroke="#34d399"]')).toHaveCount(1);
+  await expect(page.locator('path[stroke="var(--depot-series-value)"]')).toHaveCount(1);
   await page.getByText("Darstellung & Zeitraum ändern", {exact:true}).click();
   await page.getByRole("combobox", { name: "Darstellung", exact: true }).selectOption("execution_history");
   await expect(page.getByRole("status").filter({ hasText: "Für diese Auswahl fehlen vollständige Depotbewertungen" })).toBeVisible();
-  await expect(page.locator('path[stroke="#34d399"]')).toHaveCount(0);
+  await expect(page.locator('path[stroke="var(--depot-series-value)"]')).toHaveCount(0);
   await page.getByRole("combobox", { name: "Darstellung", exact: true }).selectOption("current_holdings");
-  await expect(page.locator('path[stroke="#34d399"]')).toHaveCount(1);
+  await expect(page.locator('path[stroke="var(--depot-series-value)"]')).toHaveCount(1);
 });
 
 test("automatic portfolio curve keeps the TR ledger and January basis", async ({ page }) => {
@@ -89,7 +91,7 @@ test("automatic portfolio curve keeps the TR ledger and January basis", async ({
   await page.getByRole('textbox', { name: 'Startdatum', exact: true }).fill("2026-01-01");
   await expect(page.getByRole("heading", { name: "Depotkurve aus Ausführungen", exact: true })).toBeVisible();
   await expect(page.getByText("Basis 2026-01-01 · Stand 2026-10-15", { exact: true })).toBeVisible();
-  await expect(page.locator('path[stroke="#34d399"]')).toHaveCount(1);
+  await expect(page.locator('path[stroke="var(--depot-series-value)"]')).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Simulation des heutigen Bestands", exact: true })).toHaveCount(0);
   expect(requests).toContain("2026-01-01");
 });

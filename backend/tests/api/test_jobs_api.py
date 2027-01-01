@@ -15,7 +15,18 @@ client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def reset_jobs() -> None:
+def reset_jobs(monkeypatch) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from sqlalchemy.ext.compiler import compiles
+    from sqlalchemy.dialects.postgresql import JSONB
+    @compiles(JSONB,"sqlite")
+    def as_json(*args, **kwargs):
+        return "JSON"
+    engine=create_engine("sqlite://",poolclass=StaticPool,connect_args={"check_same_thread":False})
+    job_repository.JobModel.__table__.create(engine)
+    monkeypatch.setattr(job_repository, "SessionLocal", sessionmaker(engine))
     clear_memory_jobs()
 
 
@@ -63,13 +74,13 @@ def test_smart_refresh_job_can_be_started(monkeypatch: pytest.MonkeyPatch) -> No
     assert job["celery_task_id"] == "celery-smart-id"
 
 
-def test_ranking_reuses_running_market_cycle(monkeypatch):
+def test_ranking_does_not_disappear_into_a_breadth_cycle(monkeypatch):
     import app.services.jobs as service
     calls = []
     monkeypatch.setattr(service.celery_app, "send_task", lambda *args, **kwargs: calls.append(kwargs) or SimpleNamespace(id="smart"))
     first = client.post("/api/v1/jobs", json={"type": "smart_refresh_market_data", "payload": {}}).json()["job"]
-    second = client.post("/api/v1/jobs", json={"type": "refresh_stock_assessments", "payload": {}}).json()["job"]
-    assert first["job_id"] == second["job_id"]
+    second = client.post("/api/v1/jobs", json={"type": "refresh_stock_assessments", "payload": {}})
+    assert second.status_code == 409 and first["status"] == "queued"
     assert len(calls) == 1
     assert calls[0]["expires"] == 6 * 60 * 60
 
@@ -122,7 +133,7 @@ def test_jobs_cancel_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.status_code == 200
     assert response.json()["cancelled"] is True
     assert response.json()["job"]["status"] == "cancelled"
-    assert revoked == [("celery-cancel-id", True, "SIGTERM")]
+    assert revoked == [("celery-cancel-id", False, None)]
 
 
 def test_parallel_heavy_jobs_are_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,6 +262,9 @@ def test_stale_running_jobs_are_reconciled_and_no_longer_block(monkeypatch: pyte
         job = job_repository.create_job("refresh_prices", {"index": index}, requested_by="test")
         job_repository.mark_done(job.job_id, result={"index": index})
 
+    assert client.get("/api/v1/jobs?limit=3").status_code == 200
+    assert job_repository.get_job(active.job_id).status == "running"
+    assert job_repository.reconcile_stale_jobs() == 1
     response = client.get("/api/v1/jobs?limit=3")
 
     assert response.status_code == 200
@@ -261,3 +275,16 @@ def test_stale_running_jobs_are_reconciled_and_no_longer_block(monkeypatch: pyte
     assert stale.current_step == "Verwaisten Job beendet"
     assert len(jobs) == 3
     assert job_repository.active_job_exists() is False
+
+
+def test_personal_filter_before_limit_including_active_jobs():
+    archive = job_repository.create_job("archive_portfolio_prices", requested_by="scheduler")
+    job_repository.mark_done(archive.job_id, result={"ok": True, "partial": True})
+    for _ in range(51):
+        job = job_repository.create_job("refresh_stock_assessments", {"scope": "top_daily"}, requested_by="scheduler")
+        job_repository.mark_done(job.job_id)
+    central = job_repository.create_job("refresh_stock_assessments", requested_by="admin")
+    assert central.job_id in {job.job_id for job in job_repository.list_jobs(limit=1)}
+    personal = client.get("/api/v1/jobs?personal=true&limit=1").json()["jobs"]
+    assert [job["job_id"] for job in personal] == [archive.job_id]
+    assert personal[0]["result"]["partial"]

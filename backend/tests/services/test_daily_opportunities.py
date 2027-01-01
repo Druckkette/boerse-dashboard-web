@@ -167,7 +167,7 @@ def test_unqualified_rows_keep_comparisons_without_getting_rank():
 
 
 def test_unfinished_candle_suppresses_home_comparison(monkeypatch):
-    monkeypatch.setattr(daily, "daily_bar_is_final", lambda *a: False)
+    monkeypatch.setattr(daily, "daily_bar_is_final", lambda *a, **kwargs: False)
     row = ranked([item(score=42)], {"GOOD": {"overall_score": 60, "technical_score": 80, "rs_rating": 90, "signals_json": []}})[0]
     assert row["details_json"]["overall_score_delta"] is None
     assert row["details_json"]["comparison_available"] is False
@@ -192,3 +192,106 @@ def test_weight_change_cannot_be_reported_as_score_improvement():
     assert row["details_json"]["overall_score_delta"] is None
     assert row["details_json"]["new_signals"] == []
     assert row["details_json"]["calculation"]["configuration_hash"] == "current"
+
+
+def test_exact_session_returns_and_weighted_score():
+    # Tuesday after a weekend. An extra older price must not shift either horizon.
+    fetched = datetime(2026, 9, 22, 21, tzinfo=UTC)
+    prices = {
+        "GOOD": [(date(2026, 9, i), v, fetched) for i, v in [(14, 50), (15, 100), (21, 100), (22, 104)]],
+        "SPY": [(date(2026, 9, i), v, fetched) for i, v in [(14, 100), (15, 100), (21, 100), (22, 101)]],
+    }
+    old = {"overall_score": 79, "technical_score": 78, "rs_rating": 89, "signals_json": []}
+    current = item(score=80, last_close=104, volume_ratio_50d=1.5, signals=["A"])
+    row = ranked([current], {"GOOD": old}, price_bars=prices)[0]
+    details = row["details_json"]
+    assert details["relative_performance_1d"] == details["relative_performance_5d"] == 3
+    assert details["components"] == {
+        "overall": 58, "technical": 60, "rs": 56, "relative": 74, "volume": 60, "signals": 62,
+    }
+    assert row["daily_dynamics_score"] == 61.1
+    assert row["daily_opportunity_score"] == 73.4
+
+
+@pytest.mark.parametrize("unusable", ["prior", "today"])
+def test_unreliable_comparison_is_neutral_in_score_and_explanation(monkeypatch, unusable):
+    if unusable == "today":
+        monkeypatch.setattr(daily, "daily_bar_is_final", lambda day, *a, **kw: day < DAY)
+    old = {"overall_score": 50, "technical_score": 55, "rs_rating": 70, "rank": 4,
+           "signals_json": [], "comparison_available": unusable != "prior"}
+    row = ranked([item(signals=["A"])], {"GOOD": old})[0]
+    info = row["details_json"]
+    assert row["rank"] == 1
+    assert info["previous_rank"] is None
+    assert info["new_signals"] == info["positive_changes"] == []
+    for key in ("overall", "technical", "rs", "signals"):
+        assert info["components"][key] == 50
+    for key in ("overall_score_delta", "technical_score_delta", "rs_rating_delta"):
+        assert info[key] is None
+
+
+def test_missing_previous_fields_are_not_zero_or_an_empty_checklist():
+    row = ranked([item(signals=["A"])], {"GOOD": {"overall_score": None, "technical_score": None}})[0]
+    info = row["details_json"]
+    assert info["overall_score_delta"] is info["technical_score_delta"] is None
+    assert info["new_signals"] == []
+    assert all(info["components"][key] == 50 for key in ("overall", "technical", "signals"))
+
+
+@pytest.mark.parametrize("missing", ["stock", "spy", "unfinished", "nonfinite"])
+def test_missing_prior_session_never_extends_one_day_return(missing):
+    prices = bars("GOOD")
+    if missing in {"stock", "spy"}:
+        prices["GOOD" if missing == "stock" else "SPY"].pop(-2)
+    elif missing == "unfinished":
+        prices["GOOD"][-2] = (date(2026, 9, 21), 95, datetime(2026, 9, 21, 17, tzinfo=UTC))
+    else:
+        prices["GOOD"][-2] = (date(2026, 9, 21), float("inf"), None)
+    info = ranked([item()], price_bars=prices)[0]["details_json"]
+    assert info["relative_performance_1d"] is info["relative_performance_5d"] is None
+    assert info["components"]["relative"] == 50
+    assert info["components"]["volume"] == (56 if missing == "spy" else 50)
+
+
+@pytest.mark.parametrize(("gain", "ratio"), [(0, 3), (0.01, 0), (-0.01, None)])
+def test_flat_price_or_missing_volume_is_neutral(gain, ratio):
+    row = ranked([item(volume_ratio_50d=ratio)], price_bars=bars("GOOD", stock_gain=gain))[0]
+    assert row["details_json"]["components"]["volume"] == 50
+
+
+def test_rs_check_and_display_annotations_do_not_multiply_signal_bonus():
+    label = "RS-Linie über 21-EMA"
+    current = item(signals=[label], positive_signals=[label, "RS-Linie steigt", "Gap"])
+    current["signals"] = [
+        {"category": "positive", "label": label, "score_relevant": False},
+        {"category": "positive", "label": "RS-Linie steigt", "score_relevant": False},
+        {"category": "positive", "label": "Gap", "score_relevant": True},
+    ]
+    row = ranked([current], {"GOOD": {"overall_score": 85, "signals_json": []}})[0]
+    assert row["details_json"]["new_signals"] == ["Chart: Gap", label]
+    assert row["details_json"]["components"]["signals"] == 74
+
+
+@pytest.mark.parametrize("key", ["rs", "rs_line", "fundamentals", "institutional"])
+def test_only_required_inputs_block_ranking_when_explicitly_stale(key):
+    row = ranked([item(data_quality={key: {"status": "stale"}})])[0]
+    assert row["rank"] == (1 if key == "institutional" else None)
+    assert row["details_json"]["comparison_available"] == (key == "institutional")
+
+
+def test_holiday_and_weekend_use_us_sessions():
+    # Labor Day on Monday, September 7.
+    assert daily._comparison_dates(date(2026, 9, 8)) == (date(2026, 9, 4), date(2026, 8, 31))
+
+
+def test_missing_one_day_endpoint_preserves_exact_five_day_comparison():
+    times = datetime(2026, 9, 22, 21, tzinfo=UTC)
+    prices = {
+        ticker: [(date(2026, 9, 15), 100, times), (DAY, value, times)]
+        for ticker, value in (("GOOD", 103), ("SPY", 101))
+    }
+    details = ranked([item(last_close=103)], price_bars=prices)[0]["details_json"]
+    assert details["relative_performance_1d"] is None
+    assert details["relative_performance_5d"] == 2
+    assert details["components"]["relative"] == 56
+    assert details["components"]["volume"] == 50

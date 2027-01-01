@@ -1,0 +1,95 @@
+x-dashboard-api: &dashboard_api dashboard-shared:api-${DASHBOARD_RELEASE:?Missing shared version}
+x-dashboard-web: &dashboard_web dashboard-shared:web-${DASHBOARD_RELEASE:?Missing shared version}
+# First-time provisioning only. Use infra/mini/release.py for all live updates.
+services:
+  backend:
+    image: *dashboard_api
+  worker:
+    image: *dashboard_api
+  report-worker:
+    image: *dashboard_api
+  interactive-worker:
+    image: *dashboard_api
+  portfolio-worker:
+    image: *dashboard_api
+  scheduler:
+    image: *dashboard_api
+  monitor:
+    image: *dashboard_api
+  member-api:
+    image: *dashboard_api
+    user: member
+    entrypoint: ["python", "-m", "uvicorn"]
+    profiles: ["beta"]
+    restart: unless-stopped
+    command: ["app.members.api:app","--host","0.0.0.0","--no-proxy-headers","--no-access-log"]
+    env_file: [members/api.env, members/owner.env]
+    environment:
+      APP_MEMBERS: "1"
+      BETA_PROXY_SECRET: ${BETA_PROXY_SECRET:?Missing projected market feed}
+      REDIS_URL: redis://127.0.0.1:6379/0
+      DATABASE_URL: postgresql+psycopg://localhost/disabled
+      SCHEDULER_ENABLED: "false"
+      PYTHONDONTWRITEBYTECODE: "1"
+    mem_limit: 1350m
+    cpus: 1.5
+    networks: [default, members]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp:size=128m"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  member-admin:
+    user: member
+    entrypoint: ["python", "-m", "uvicorn"]
+    image: *dashboard_api
+    profiles: ["beta"]
+    restart: unless-stopped
+    command: ["app.members.admin:app","--host","0.0.0.0","--no-proxy-headers"]
+    env_file: [members/manager.env, members/owner.env]
+    environment:
+      APP_PUBLIC_ORIGIN: "https://fumificate.myds.me:3001"
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks: [default]
+    ports: !reset []
+    mem_limit: 192m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+  frontend:
+    image: *dashboard_web
+    user: node
+    entrypoint: ["node", "/app/redirect.cjs"]
+    command: []
+    env_file: !reset []
+    environment: !override
+      APP_PUBLIC_ORIGIN: "https://fumificate.myds.me:3001"
+    volumes: !reset []
+    networks: !override [ingress]
+    depends_on: !reset {}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  frontend-beta:
+    image: *dashboard_web
+    networks: !override [members]
+    environment: !override
+      HOSTNAME: "0.0.0.0"
+      APP_BETA_MODE: "0"
+      APP_MEMBERS: "1"
+      API_INTERNAL_BASE_URL: http://member-api:8000
+      APP_PUBLIC_ORIGIN: "https://fumificate.myds.me:3001"
+      NODE_OPTIONS: --max-old-space-size=240
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on: !override
+      member-api:
+        condition: service_started
+networks:
+  egress: {}
+  members: {}
+  ingress: {}

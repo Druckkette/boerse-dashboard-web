@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { HomeDashboard } from "@/lib/types/api";
 import { useDesk } from "./shared";
 
-export function TodayTasks({ data }: { data: HomeDashboard }) {
+export function TodayTasks({ data, listClassName }: { data: HomeDashboard; listClassName?: string }) {
   const desk = useDesk();
   const tasks: { key: string; label: string; href: string; urgent: boolean }[] =
     [];
@@ -70,16 +70,17 @@ export function TodayTasks({ data }: { data: HomeDashboard }) {
     <section aria-label="Heute prüfen" className="dashboard-section space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Heute prüfen</h2>
-        <Link href="/workspace" className="text-sm font-semibold text-teal-800">
+        <Link href="/workspace" className="text-sm font-semibold text-[var(--home-brand,#115e59)]">
           Watchlists & Pläne öffnen →
         </Link>
       </div>
       {tasks.length ? (
-        <ol className="grid gap-2 lg:grid-cols-2">
+        <ol className={`grid gap-2 lg:grid-cols-2 ${listClassName ?? ""}`}>
           {tasks.slice(0, 5).map((task, index) => (
             <li key={task.key}>
               <Link
                 className={`flex min-h-11 items-center gap-3 rounded-lg border p-3 text-sm ${task.urgent ? "border-amber-200 bg-amber-50" : "border-[#e3e8ef]"}`}
+                data-urgent={task.urgent || undefined}
                 href={task.href}
               >
                 <span className="font-semibold">{index + 1}</span>
@@ -90,15 +91,15 @@ export function TodayTasks({ data }: { data: HomeDashboard }) {
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-[#526174]">
+        <p className="text-sm text-[var(--home-muted,#526174)]">
           Aus den geladenen Daten ergeben sich keine priorisierten Aufgaben.{" "}
-          <Link href="/portfolio" className="font-semibold text-teal-800">
+          <Link href="/portfolio" className="font-semibold text-[var(--home-brand,#115e59)]">
             Depot ansehen
           </Link>
         </p>
       )}
       {desk.isError && (
-        <p className="text-sm text-amber-800">
+        <p className="text-sm text-[var(--home-warning,#92400e)]">
           Eigene Pläne und Alarmmeldungen konnten nicht einbezogen werden.
         </p>
       )}

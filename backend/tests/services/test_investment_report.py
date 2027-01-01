@@ -1,3 +1,4 @@
+from base64 import b64encode
 from datetime import UTC, datetime
 from io import BytesIO
 
@@ -7,7 +8,7 @@ import pytest
 
 from app.main import app
 from app.reports.model import InvestmentReport, ReportSection
-from app.reports.pdf import fields, render_report
+from app.reports.pdf import add_images, fields, render_report
 
 
 def report(**kwargs):
@@ -239,3 +240,34 @@ def test_report_rendering_does_not_mutate_payload_and_keeps_full_histories_in_ap
     assert "2016" not in text
     assert "2016" in pdf_text(data, include_technical_appendix=True)
     assert data == before
+
+
+def test_export_keeps_confirmed_green_status_separate_from_incomplete_quality():
+    data = report(sections=[ReportSection("Marktumfeld", {"as_of": "2026-11-12", "trend_ampel": {
+        "phase_label": "GRÜN - Aufwärtstrend bestätigt", "ruleset_version": "trend_ampel_v7", "logic": "ibd",
+        "trend_quality": {"label": "Noch nicht vollständig bestätigt", "passed_count": 1, "total_count": 8},
+        "active_dist_count": 0, "rolling_dist_count_25": 4, "powertrend_state": "off",
+    }})])
+    text = " ".join(pdf_text(data).split())
+    assert "GRÜN - Aufwärtstrend bestätigt" in text
+    assert "Trendqualität: Noch nicht vollständig bestätigt" in text
+    assert "1/8 Kriterien" in text
+    assert "Distribution im Aufwärtszyklus: 0" in text
+    assert "trend_ampel_v7" in text
+
+@pytest.mark.parametrize("image_format,declared,accepted", [
+    ("PNG", "png", True), ("JPEG", "jpeg", True), ("WEBP", "webp", True),
+    ("TIFF", "png", False), ("PNG", "jpeg", False),
+])
+def test_report_chart_requires_matching_image_format(image_format, declared, accepted):
+    from PIL import Image
+    from reportlab.platypus import Image as ReportImage
+
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format=image_format)
+    content = b64encode(buffer.getvalue()).decode("ascii")
+    story = []
+    add_images(story, {"daily_chart": f"data:image/{declared};base64,{content}"})
+    assert any(isinstance(item, ReportImage) for item in story) is accepted
+    if not accepted:
+        assert "nicht darstellbar" in story[0].getPlainText()

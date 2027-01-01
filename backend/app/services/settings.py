@@ -16,6 +16,7 @@ from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 
 from app.core_config import get_settings
+from app.members import context as members
 from app.data_sources.fmp_client import FMP_PROFILE_URL, compact_fmp_response_body, is_non_empty_fmp_payload
 from app.repositories import settings as settings_repository
 from app.repositories.settings import SettingsRepositoryUnavailable
@@ -54,7 +55,7 @@ DEFAULT_SETTINGS = AppSettings(
     pushover_configured=False,
     rs_rating_source="computed",
     data_jobs_enabled=True,
-    market_ampel_logic="current",
+    market_ampel_logic="ibd",
     assessment_score_weights={
         "overall": {"technical": 30, "fundamental": 30, "chart": 30, "moving_average": 10},
         "technical": {
@@ -91,6 +92,23 @@ RUNTIME_CONFIG_DEFINITIONS: dict[str, dict[str, Any]] = {
         "runtime_applied": True,
         "placeholder": "boerse-dashboard-web name@example.com",
         "attr": "sec_user_agent",
+    },
+    "APCA_API_KEY_ID": {
+        "label": "Alpaca Market Data · Key ID", "category": "external_api",
+        "description": "Optional für die Prüfung historischer US-Kurse. Nur Marktdaten.",
+        "secret": True, "editable": True, "restart_required": False, "runtime_applied": True,
+    },
+    "APCA_API_SECRET_KEY": {
+        "label": "Alpaca Market Data · Secret", "category": "external_api",
+        "description": "Zusammen mit der Key ID hinterlegen. Keine Handelsaufträge.",
+        "secret": True, "editable": True, "restart_required": False, "runtime_applied": True,
+    },
+    "ALPHA_VANTAGE_API_KEY": {
+        "label": "Alpha Vantage API Key",
+        "category": "external_api",
+        "description": "Optional für fehlende Umsätze und Nettoergebnisse. Maximal 25 Abrufe pro UTC-Tag.",
+        "secret": True, "editable": True, "restart_required": False, "runtime_applied": True,
+        "placeholder": "Alpha Vantage API Key",
     },
     "FMP_API_KEY": {
         "label": "Financial Modeling Prep API Key",
@@ -255,22 +273,19 @@ def get_app_settings() -> AppSettings:
 
 
 def update_app_settings(payload: SettingsPatch) -> AppSettings:
-    saved = _settings_from_values(settings_repository.read_settings())
-    current = saved.model_dump()
-    updates = payload.model_dump(exclude_none=True)
-    if payload.notification_preferences is not None:
-        from app.notification_preferences import merge_preferences
-        updates["notification_preferences"] = merge_preferences(
-            current["notification_preferences"],
-            payload.notification_preferences.model_dump(exclude_unset=True),
-        )
-    current.update(updates)
-    next_settings = _settings_from_values(current)
-    try:
-        persisted = settings_repository.write_settings(next_settings.model_dump())
-    except SettingsRepositoryUnavailable:
-        # A successful response must mean the database committed the update.
-        raise
+    with settings_repository.edit_settings() as persisted:
+        saved = _settings_from_values(persisted)
+        current = saved.model_dump()
+        updates = payload.model_dump(exclude_none=True)
+        if payload.notification_preferences is not None:
+            from app.notification_preferences import merge_preferences
+            updates["notification_preferences"] = merge_preferences(
+                current["notification_preferences"],
+                payload.notification_preferences.model_dump(exclude_unset=True),
+            )
+        current.update(updates)
+        next_settings = _settings_from_values(current)
+        persisted.update(next_settings.model_dump())
     if "sell_rule_setup" in updates and next_settings.sell_rule_setup != saved.sell_rule_setup:
         from app.repositories.sell_state import invalidate_ranking_snapshot
         invalidate_ranking_snapshot()
@@ -284,6 +299,13 @@ def update_app_settings(payload: SettingsPatch) -> AppSettings:
         except Exception:
             result.calculation_refresh = {"status": "required", "detail": "Gewichte gespeichert. Neuberechnung im Aktienranking starten; vorhandene Stände behalten ihre alte Version."}
     return result
+
+
+if members.enabled:
+    RUNTIME_CONFIG_DEFINITIONS = {
+        key: value for key, value in RUNTIME_CONFIG_DEFINITIONS.items()
+        if key in {"PUSHOVER_APP_TOKEN","PUSHOVER_USER_KEY","PUSHOVER_DRY_RUN","FMP_API_KEY"}
+    }
 
 
 def get_runtime_config() -> RuntimeConfigResponse:
@@ -302,8 +324,8 @@ def _runtime_config_response(stored: dict) -> RuntimeConfigResponse:
         items=items,
         editable_keys=[item.key for item in items if item.editable],
         bootstrap_keys=[item.key for item in items if not item.editable and item.restart_required],
-        note=(
-            "API- und Secret-Werte werden in Postgres gespeichert. Marketaux greift sofort und bleibt ausschließlich im Backend. "
+        note="Die Werte gelten nur für dein Konto." if members.enabled else (
+            "API- und Secret-Werte werden in Postgres gespeichert. Marketaux und Alpha Vantage greifen sofort und bleiben ausschließlich im Backend. "
             "Andere dafür freigegebene Werte werden zusätzlich in die persistente Runtime-Env-Datei gespiegelt. "
             "Security-Werte und Neon/Postgres werden vorbereitet; sie greifen nach dem Neustart der betroffenen Container."
         ),
@@ -320,13 +342,16 @@ def update_runtime_config(payload: RuntimeConfigPatch) -> RuntimeConfigResponse:
                   if key in editable and str(value).strip()}
         stored = settings_repository.patch_runtime_config(values, [key for key in payload.clear_keys if key in editable])
         changed = set(values) | {key for key in payload.clear_keys if key in editable}
-        if changed - {"MARKETAUX_API_KEY"}:
+        if not members.enabled and changed - {"MARKETAUX_API_KEY", "ALPHA_VANTAGE_API_KEY", "APCA_API_KEY_ID", "APCA_API_SECRET_KEY"}:
             _write_runtime_env_file(stored)
         return _runtime_config_response(stored)
 
 
 def test_runtime_config(payload: RuntimeConfigTestRequest) -> RuntimeConfigTestResponse:
     key = payload.key.strip().upper()
+    if members.enabled and key not in RUNTIME_CONFIG_DEFINITIONS:
+        from fastapi import HTTPException
+        raise HTTPException(403, "Diese Einstellung verwaltet der Betreiber.")
     definition = RUNTIME_CONFIG_DEFINITIONS.get(key)
     checked_at = datetime.now(UTC)
     if not definition or not bool(definition.get("visible", True)):
@@ -352,7 +377,7 @@ def test_runtime_config(payload: RuntimeConfigTestRequest) -> RuntimeConfigTestR
         return _test_database_url(key=key, value=value, checked_at=checked_at)
     if key == "FMP_API_KEY":
         return _test_fmp_api_key(key=key, value=value, checked_at=checked_at)
-    if key == "MARKETAUX_API_KEY":
+    if key in {"MARKETAUX_API_KEY", "ALPHA_VANTAGE_API_KEY", "APCA_API_KEY_ID", "APCA_API_SECRET_KEY"}:
         # Local format check only: the generic setup test must never bypass the
         # news service's durable request budget or burn quota on repeated clicks.
         ok = bool(re.fullmatch(r"[A-Za-z0-9_-]{16,256}", value))
@@ -360,8 +385,8 @@ def test_runtime_config(payload: RuntimeConfigTestRequest) -> RuntimeConfigTestR
             key=key, ok=ok, status="ok" if ok else ("missing" if not value else "invalid"),
             detail=(
                 "Format lokal geprüft. Keine Anbieteranfrage und kein Kontingentverbrauch; "
-                "die Gültigkeit wird beim nächsten regulären Nachrichtenabruf geprüft."
-                if ok else "Bitte einen Marketaux API Key mit mindestens 16 Zeichen ohne Leerzeichen eintragen."
+                "die Gültigkeit wird beim nächsten Datenabruf geprüft."
+                if ok else "Bitte einen API Key mit mindestens 16 Zeichen ohne Leerzeichen eintragen."
             ),
             checked_at=checked_at,
         )
@@ -585,7 +610,7 @@ def _test_fmp_api_key(*, key: str, value: str, checked_at: datetime) -> RuntimeC
             key=key,
             ok=False,
             status="failed",
-            detail=f"FMP-Test fehlgeschlagen: {type(exc).__name__}: {exc}",
+            detail=f"FMP-Test fehlgeschlagen ({type(exc).__name__}).",
             checked_at=checked_at,
         )
 
@@ -951,7 +976,7 @@ def _runtime_config_item(key: str, definition: dict[str, Any], stored: dict) -> 
         restart_required=bool(definition.get("restart_required", False)),
         runtime_applied=bool(definition.get("runtime_applied", False)),
         placeholder=str(definition.get("placeholder") or ""),
-        value_preview=("********" if effective else "") if key == "MARKETAUX_API_KEY"
+        value_preview=("********" if effective else "") if key in {"MARKETAUX_API_KEY", "ALPHA_VANTAGE_API_KEY", "APCA_API_KEY_ID", "APCA_API_SECRET_KEY"}
         else _preview_value(effective, secret=bool(definition.get("secret", True))),
     )
 

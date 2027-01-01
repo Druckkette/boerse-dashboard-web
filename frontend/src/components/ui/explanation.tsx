@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleHelp } from "lucide-react";
 import { findExplanation, inlineTerms } from "@/lib/glossary/index";
@@ -75,4 +75,21 @@ export function GlossaryLabel({ text, explanation }: { text: string | number | n
 const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(${inlineTerms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\p{L}\\p{N}_])`, "gu");
 export function GlossaryText({ text }: { text: string }) {
   return <>{text.split(pattern).map((part, i) => i % 2 ? <GlossaryLabel key={i} text={part} /> : <Fragment key={i}>{part}</Fragment>)}</>;
+}
+
+
+// A button inside an implicit label takes the label away from the input.
+export function GlossaryField({ label, children, className = "block text-sm", labelClassName = "mb-1 block text-[var(--muted)]" }: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+  labelClassName?: string;
+}) {
+  if (!findExplanation(label)) {
+    return <label className={className}><span className={labelClassName}>{label}</span>{children}</label>;
+  }
+  return <div className={className}>
+    <span className={labelClassName}><GlossaryLabel text={label} /></span>
+    <label className="block"><span className="sr-only">{label}</span>{children}</label>
+  </div>;
 }

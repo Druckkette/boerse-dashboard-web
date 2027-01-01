@@ -11,9 +11,10 @@ from app.domain.market.ampel import TrendAmpelBar, compute_trend_ampel
 from app.services.market import (
     _ampel_cycle,
     _ampel_phase_info,
+    _ampel_recovery,
     _build_ampel_warning_checks,
     _detect_failing_rally,
-    _last_cycle_markers,
+    _cycle_events,
     _legacy_market_action_and_tone,
 )
 
@@ -24,7 +25,7 @@ FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "market" / "amp
 @pytest.mark.parametrize("fixture_path", sorted(FIXTURE_DIR.glob("*.json")), ids=lambda path: path.stem)
 def test_trend_ampel_golden_master(fixture_path: Path) -> None:
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    points = compute_trend_ampel(_bars_for_scenario(fixture["scenario"]))
+    points = compute_trend_ampel(_bars_for_scenario(fixture["scenario"]), logic="current")
     expected = fixture["expected"]
 
     assert points
@@ -55,7 +56,7 @@ def test_negative_upper_half_close_counts_as_anchor_day() -> None:
         )
     )
 
-    latest = compute_trend_ampel(bars)[-1]
+    latest = compute_trend_ampel(bars, logic="current")[-1]
 
     assert latest.phase == "rot"
     assert latest.anchor_date == "2025-03-05"
@@ -63,16 +64,9 @@ def test_negative_upper_half_close_counts_as_anchor_day() -> None:
 
 
 def test_active_cycle_values_are_marked_current() -> None:
-    points = compute_trend_ampel(_startschuss_to_green_bars())
+    points = compute_trend_ampel(_startschuss_to_green_bars(), logic="current")
     latest = points[-1]
-    anchor_date, floor_mark, startschuss_low = _last_cycle_markers(points, latest)
-
-    cycle = _ampel_cycle(
-        latest,
-        anchor_date=anchor_date,
-        floor_mark=floor_mark,
-        startschuss_low=startschuss_low,
-    )
+    cycle = _ampel_cycle(latest)
 
     assert cycle.anchor_date is not None
     assert cycle.floor_mark is not None
@@ -83,16 +77,15 @@ def test_active_cycle_values_are_marked_current() -> None:
 
 
 def test_phase_info_explains_next_step_and_last_real_transition() -> None:
-    points = compute_trend_ampel(_startschuss_to_green_bars())
+    points = compute_trend_ampel(_startschuss_to_green_bars(), logic="current")
     latest = points[-1]
-    anchor_date, floor_mark, startschuss_low = _last_cycle_markers(points, latest)
-
     info = _ampel_phase_info(
         latest,
+        logic="current",
         points=points,
-        anchor_date=anchor_date,
-        floor_mark=floor_mark,
-        startschuss_low=startschuss_low,
+        anchor_date=latest.anchor_date,
+        floor_mark=latest.floor_mark,
+        startschuss_low=latest.startschuss_low,
     )
 
     assert info.next_step.startswith("Für AUFWÄRTSTREND")
@@ -102,7 +95,7 @@ def test_phase_info_explains_next_step_and_last_real_transition() -> None:
 
 def test_green_resets_to_red_when_close_breaks_startschuss_low() -> None:
     bars = _startschuss_to_green_bars()
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
     startschuss_low = points[-1].startschuss_low
 
     assert points[-1].phase == "gruen"
@@ -119,15 +112,15 @@ def test_green_resets_to_red_when_close_breaks_startschuss_low() -> None:
         )
     )
 
-    latest = compute_trend_ampel(bars)[-1]
+    latest = compute_trend_ampel(bars, logic="current")[-1]
 
     assert latest.phase == "rot"
     assert latest.startschuss_low is None
 
 
-def test_historical_cycle_values_are_marked_old_after_red_reset() -> None:
+def test_historical_cycle_values_are_only_in_history_after_red_reset() -> None:
     bars = _startschuss_to_green_bars()
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
     startschuss_low = points[-1].startschuss_low
     assert startschuss_low is not None
     bars.append(
@@ -140,24 +133,21 @@ def test_historical_cycle_values_are_marked_old_after_red_reset() -> None:
             volume=1_300_000,
         )
     )
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
     latest = points[-1]
-    anchor_date, floor_mark, fallback_startschuss_low = _last_cycle_markers(points, latest)
-
-    cycle = _ampel_cycle(
-        latest,
-        anchor_date=anchor_date,
-        floor_mark=floor_mark,
-        startschuss_low=fallback_startschuss_low,
-    )
+    cycle = _ampel_cycle(latest)
 
     assert latest.phase == "rot"
     assert latest.anchor_date is None
     assert latest.floor_mark is None
     assert latest.startschuss_low is None
-    assert cycle.anchor_date is not None
-    assert cycle.floor_mark is not None
-    assert cycle.startschuss_low is not None
+    assert cycle.anchor_date is None
+    assert cycle.floor_mark is None
+    assert cycle.startschuss_low is None
+    ended = _cycle_events(points)[-1]
+    assert ended.kind == "rally_ended"
+    assert ended.startschuss_low == startschuss_low
+    assert ended.floor_mark == points[-2].floor_mark
     assert cycle.anchor_current is False
     assert cycle.floor_current is False
     assert cycle.startschuss_current is False
@@ -165,7 +155,7 @@ def test_historical_cycle_values_are_marked_old_after_red_reset() -> None:
 
 def test_uptrend_resets_to_red_when_close_breaks_startschuss_low() -> None:
     bars = _green_to_uptrend_bars()
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
     startschuss_low = points[-1].startschuss_low
 
     assert points[-1].phase == "aufwaertstrend"
@@ -182,14 +172,14 @@ def test_uptrend_resets_to_red_when_close_breaks_startschuss_low() -> None:
         )
     )
 
-    latest = compute_trend_ampel(bars)[-1]
+    latest = compute_trend_ampel(bars, logic="current")[-1]
 
     assert latest.phase == "rot"
     assert latest.startschuss_low is None
 
 
 def test_uptrend_enters_pressure_after_three_closes_below_ema21() -> None:
-    points = compute_trend_ampel(_uptrend_loses_ema21_sma50_order_bars())
+    points = compute_trend_ampel(_uptrend_loses_ema21_sma50_order_bars(), logic="current")
     latest = next(point for point in points if point.phase == "gelb_trend_unter_druck")
 
     assert "aufwaertstrend" in [point.phase for point in points]
@@ -216,8 +206,8 @@ def test_uptrend_turns_red_on_ten_percent_drawdown_from_own_high() -> None:
         )
     )
 
-    latest = compute_trend_ampel(bars)[-1]
-    previous = compute_trend_ampel(bars[:-1])[-1]
+    latest = compute_trend_ampel(bars, logic="current")[-1]
+    previous = compute_trend_ampel(bars[:-1], logic="current")[-1]
 
     assert latest.high_52w is not None
     assert latest.close is not None
@@ -231,7 +221,7 @@ def test_uptrend_turns_red_on_ten_percent_drawdown_from_own_high() -> None:
 
 
 def test_ampel_turns_red_when_close_breaks_sma200() -> None:
-    points = compute_trend_ampel(_green_breaks_sma200_without_breaking_startschuss_low_bars())
+    points = compute_trend_ampel(_green_breaks_sma200_without_breaking_startschuss_low_bars(), logic="current")
     previous = points[-2]
     latest = points[-1]
 
@@ -246,7 +236,7 @@ def test_ampel_turns_red_when_close_breaks_sma200() -> None:
 
 
 def test_startschuss_can_turn_yellow_below_sma200() -> None:
-    points = compute_trend_ampel(_green_without_full_ma_order_bars())
+    points = compute_trend_ampel(_green_without_full_ma_order_bars(), logic="current")
     first_yellow_index = next(index for index, point in enumerate(points) if point.phase == "gelb_startschuss")
     first_yellow = points[first_yellow_index]
     next_yellow = points[first_yellow_index + 1]
@@ -272,7 +262,7 @@ def test_loss_gain_ratio_uses_last_ten_sessions() -> None:
         for index, close in enumerate(closes)
     ]
 
-    latest = compute_trend_ampel(bars)[-1]
+    latest = compute_trend_ampel(bars, logic="current")[-1]
 
     assert latest.loss_days_10d == 8
     assert latest.gain_days_10d == 2
@@ -292,7 +282,7 @@ def test_loss_gain_warning_activates_when_loss_days_outnumber_gain_days() -> Non
         )
         for index, close in enumerate(closes)
     ]
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
     latest = points[-1]
 
     assert latest.loss_days_10d == 6
@@ -315,7 +305,7 @@ def test_loss_gain_warning_activates_when_loss_days_outnumber_gain_days() -> Non
 
 @pytest.mark.parametrize("below", [True, False])
 def test_50sma_label_matches_actual_side_and_break_is_counted_once(below: bool) -> None:
-    points = compute_trend_ampel(_rising_bars(220, start=100.0, step=0.2))
+    points = compute_trend_ampel(_rising_bars(220, start=100.0, step=0.2), logic="current")
     latest = replace(
         points[-1],
         close=139.0 if below else 141.0,
@@ -397,7 +387,7 @@ def test_failing_rally_detail_uses_recovered_drop_share_not_price_gain() -> None
         )
         for index, close in enumerate(closes)
     ]
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
 
     rally = _detect_failing_rally(points)
 
@@ -422,7 +412,7 @@ def test_failing_rally_detail_uses_recovered_drop_share_not_price_gain() -> None
 
 
 def test_recovery_ratio_check_is_present_without_relevant_correction() -> None:
-    points = compute_trend_ampel(_rising_bars(70, start=100.0, step=0.2))
+    points = compute_trend_ampel(_rising_bars(70, start=100.0, step=0.2), logic="current")
 
     checks = _build_ampel_warning_checks(
         points=points,
@@ -454,7 +444,7 @@ def test_recovery_ratio_check_is_present_below_correction_threshold() -> None:
         )
         for index, close in enumerate(closes)
     ]
-    points = compute_trend_ampel(bars)
+    points = compute_trend_ampel(bars, logic="current")
 
     checks = _build_ampel_warning_checks(
         points=points,
@@ -473,7 +463,7 @@ def test_recovery_ratio_check_is_present_below_correction_threshold() -> None:
 
 
 def test_green_waits_for_full_ma_order_before_uptrend() -> None:
-    points = compute_trend_ampel(_green_without_full_ma_order_bars())
+    points = compute_trend_ampel(_green_without_full_ma_order_bars(), logic="current")
     latest = points[-1]
 
     assert latest.phase == "gruen"
@@ -490,10 +480,10 @@ def test_green_waits_for_full_ma_order_before_uptrend() -> None:
 
 def test_green_cannot_upgrade_to_uptrend_with_close_below_ema21() -> None:
     all_bars = _green_to_uptrend_bars()
-    all_points = compute_trend_ampel(all_bars)
+    all_points = compute_trend_ampel(all_bars, logic="current")
     first_uptrend = next(index for index, point in enumerate(all_points) if point.phase == "aufwaertstrend")
     bars = all_bars[:first_uptrend]
-    previous = compute_trend_ampel(bars)[-1]
+    previous = compute_trend_ampel(bars, logic="current")[-1]
     assert previous.phase == "gruen"
     assert previous.ema21 is not None
     assert previous.sma200 is not None
@@ -509,7 +499,7 @@ def test_green_cannot_upgrade_to_uptrend_with_close_below_ema21() -> None:
         )
     )
 
-    latest = compute_trend_ampel(bars)[-1]
+    latest = compute_trend_ampel(bars, logic="current")[-1]
 
     assert latest.phase == "gruen"
     assert latest.close is not None
@@ -744,7 +734,7 @@ def test_ibd_real_ohlcv_negation_and_replacement_ftd():
         volume=1_500_000 if i == 256 else 1_600_000 if i == 258 else 1_000_000)
         for i, (day, close) in enumerate(zip(dates, closes))]
     first = compute_trend_ampel(bars[:257], logic="ibd")[-1]
-    assert first.phase == "gelb_startschuss"
+    assert first.phase == "gruen"
     assert first.startschuss_low == 92.1
     # Intraday undercut with a close still above the FTD low.
     intraday = compute_trend_ampel(bars[:258], logic="ibd")[-1]
@@ -754,7 +744,7 @@ def test_ibd_real_ohlcv_negation_and_replacement_ftd():
     negated, replacement = points[-2:]
     assert negated.phase == "gelb_rally_unter_druck" and negated.ftd_negated
     assert negated.startschuss_date == first.startschuss_date
-    assert replacement.phase == "gelb_startschuss" and not replacement.ftd_negated
+    assert replacement.phase == "gruen" and not replacement.ftd_negated
     assert replacement.anchor_date == first.anchor_date
     assert replacement.floor_mark == first.floor_mark
     assert replacement.startschuss_date == dates[-1].strftime("%Y-%m-%d")
@@ -762,7 +752,7 @@ def test_ibd_real_ohlcv_negation_and_replacement_ftd():
 
 
 def test_defensive_rotation_warning_uses_the_actual_risk_condition():
-    points = compute_trend_ampel(_rising_bars(220, start=100.0, step=0.2))
+    points = compute_trend_ampel(_rising_bars(220, start=100.0, step=0.2), logic="current")
     for defensive in [False, True]:
         checks = _build_ampel_warning_checks(points=points, latest=points[-1], intermarket=[],
             defensive_lead=defensive, defensive_spread_pct=2 if defensive else -2, index_name="S&P 500")
@@ -771,3 +761,52 @@ def test_defensive_rotation_warning_uses_the_actual_risk_condition():
         assert rotation.passed is not defensive
         assert rotation.label == ("Sektorrotation in Defensive" if defensive else "Keine Sektorrotation in Defensive")
         assert rotation.tone == ("warning" if defensive else "good")
+
+
+def test_sp500_replay_keeps_rally_history_independent_of_red_phase():
+    from app.services.market import _last_cycle_event, _last_phase_change
+
+    fixture = json.loads((FIXTURE_DIR.parent / "cycle" / "sp500_rally_attempts_2026.json").read_text())
+    points = compute_trend_ampel([dict(zip(fixture["columns"], bar)) for bar in fixture["bars"]], logic="ibd")
+    red_since = "2026-09-10"
+    red_points = [point for point in points if point.date >= red_since]
+    assert {point.phase for point in red_points} == {"rot"}
+    assert _last_phase_change(points) == (red_since, "Etablierter Trend: unter 50-SMA bei mindestens vier Distributionstagen des Zyklus")
+
+    events = [event for event in _cycle_events(points) if event.date > red_since]
+    assert [(event.date, event.kind, event.anchor_date, round(event.floor_mark, 2)) for event in events] == [
+        ("2026-09-11", "anchor_set", "2026-09-11", 7636.75),
+        ("2026-09-14", "rally_ended", "2026-09-11", 7636.75),
+        ("2026-09-17", "anchor_set", "2026-09-17", 7611.81),
+        ("2026-09-18", "rally_ended", "2026-09-17", 7611.81),
+        ("2026-09-18", "anchor_set", "2026-09-18", 7610.52),
+        ("2026-10-30", "rally_ended", "2026-09-18", 7610.52),
+        ("2026-11-03", "anchor_set", "2026-11-03", 7545.39),
+        ("2026-11-05", "rally_ended", "2026-11-03", 7545.39),
+    ]
+    assert all(event.session_low < event.floor_mark for event in events if event.kind == "rally_ended")
+    assert _last_cycle_event(points) == events[-1]
+    assert _ampel_cycle(points[-1]).floor_mark is None
+
+    recovery_index = next(index for index, point in enumerate(points) if point.date == "2026-10-06")
+    recovery = points[recovery_index]
+    assert recovery.high > max(point.high for point in points[:recovery_index])
+    assert recovery.market_structure == "up"
+    assert recovery.anchor_date == "2026-09-18"
+    assert recovery.startschuss_date is None
+    assert points[recovery_index - 1].anchor_date == recovery.anchor_date
+    anchor_index = next(index for index, point in enumerate(points) if point.date == recovery.anchor_date)
+    notice = _ampel_recovery(points[:recovery_index + 1], anchor_index, logic="ibd")
+    assert notice is not None
+    assert notice.rally_day == 13
+    assert notice.high_date == "2026-10-06"
+    assert notice.high == pytest.approx(7844.52, abs=0.01)
+    assert notice.above_sma50 and notice.rising_structure
+    assert notice.missing_ftd_conditions == [
+        "Tagesveränderung +0,58 % · benötigt werden mindestens +1,0 %",
+        "Indexvolumen war höchstens so hoch wie am Vortag",
+    ]
+    assert _ampel_recovery(points, None, logic="ibd") is None
+
+    startschuss = next(event for event in _cycle_events(points) if event.date == "2026-08-04")
+    assert startschuss.kind == "ftd_confirmed"

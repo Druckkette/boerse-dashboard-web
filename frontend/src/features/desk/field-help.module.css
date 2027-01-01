@@ -1,0 +1,71 @@
+.anchor {
+  position: relative;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.help {
+  flex-shrink: 0;
+}
+
+.help .trigger[type="button"] {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 50%;
+  color: var(--teal);
+}
+
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  background: var(--panel-soft);
+}
+
+.tooltip {
+  position: absolute;
+  inset-block-start: calc(100% + 2px);
+  inset-inline-start: 0;
+  z-index: 5;
+  width: min(18rem, 100%);
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 22%);
+  font-size: .8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px), (pointer: coarse) {
+  .label {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
+  }
+
+  .help {
+    display: contents;
+  }
+
+  .tooltip {
+    position: static;
+    grid-column: 1 / -1;
+    width: min(18rem, 100%);
+    margin-block-end: 3px;
+  }
+}
+
+@media (pointer: coarse) {
+  .help .trigger[type="button"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

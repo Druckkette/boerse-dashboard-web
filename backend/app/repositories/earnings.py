@@ -122,6 +122,7 @@ def replace_earnings_window(
     end_date: date,
     source: str = "fmp",
     replace_sources: tuple[str, ...] | None = None,
+    observed_only: bool = False,
 ) -> int:
     deduplicated = {
         (item.ticker.strip().upper(), item.event_date, item.source): item
@@ -131,13 +132,19 @@ def replace_earnings_window(
     try:
         with SessionLocal() as db:
             sources = replace_sources or (source,)
-            db.execute(
-                delete(EarningsEvent).where(
-                    EarningsEvent.source.in_(sources),
-                    EarningsEvent.event_date >= start_date,
-                    EarningsEvent.event_date <= end_date,
-                )
+            replacement = delete(EarningsEvent).where(
+                EarningsEvent.source.in_(sources),
+                EarningsEvent.event_date >= start_date,
+                EarningsEvent.event_date <= end_date,
             )
+            if observed_only:
+                # A failed date or a missing fallback symbol must never erase its stored events.
+                if sources == ("yfinance",):
+                    replacement = replacement.where(EarningsEvent.ticker.in_({t for t,_,_ in deduplicated}),
+                                                    EarningsEvent.event_date >= date.today())
+                else:
+                    replacement = replacement.where(EarningsEvent.event_date.in_({d for _,d,_ in deduplicated}))
+            db.execute(replacement)
             now = datetime.now(UTC)
             for (ticker, _, _), item in deduplicated.items():
                 db.add(

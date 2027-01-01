@@ -1,0 +1,82 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beta · Nutzerverwaltung</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1020px;margin:0 auto;padding:0 24px 60px;font:15px/1.5 system-ui,sans-serif;letter-spacing:-.012em;color:#172229;background:white}
+header{display:flex;align-items:center;gap:12px;border-bottom:1px solid #e4e8e9;min-height:84px;font-weight:650;letter-spacing:-.04em}
+header span{margin-left:auto;font-size:13px;font-weight:500;letter-spacing:0;color:#586970}
+header svg{width:34px;flex-shrink:0}
+h1{font-size:clamp(28px,4vw,36px);letter-spacing:-.05em;line-height:1.15;margin:48px 0 12px}
+h2{font-size:22px;letter-spacing:-.035em;margin:40px 0 14px}
+p{color:#596a72;max-width:74ch;margin:6px 0 14px}
+article{overflow-wrap:anywhere;border-top:1px solid #e4e8e9;padding:20px 0}
+article p{font-size:14px}
+form{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}
+form input{flex:1 0 210px}
+input,button{padding:10px 14px;border:1px solid #ced8d9;border-radius:8px;font:inherit;max-width:100%;background:#fff}
+button{color:#243339;cursor:pointer;font-size:14px;font-weight:550}
+article button,aside button{margin:4px 8px 4px 0}
+button:hover{background:#f2f6f5}
+form button,aside button:first-of-type{background:#007959;color:#fff;border-color:transparent}
+form button:hover,aside button:first-of-type:hover{background:#006348}
+aside{background:#e1f4ec;padding:18px;border-radius:12px;overflow-wrap:anywhere}
+aside input{width:100%;margin:12px 0;font-size:14px}
+#message,button[data-action="disable"],button[data-action="delete"]{color:#ae3a31}
+:focus-visible{outline:2px solid #007959;outline-offset:2px}
+@media(max-width:600px){body{padding:0 16px 40px}form>*{width:100%}header{font-size:14px}header span{text-align:right;font-size:12px}}
+</style>
+<header><svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#007959" d="M2 21 11 12V32L2 40Z M15 14 24 5V28L15 37Z"/><path fill="#48bd95" d="M28 9 37 0V22L28 31Z"/></svg>Börse ohne Bauchgefühl<span>Lokale Verwaltung</span></header>
+<h1>Beta-Zugänge</h1>
+<p>Eine Einladung gilt 72 Stunden für genau eine E-Mail-Adresse. Schicke den Link persönlich an den Empfänger. Es wird keine E-Mail automatisch verschickt.</p>
+<form><input aria-label="Name" name="name" required maxlength="64" placeholder="Name"><input aria-label="E-Mail" name="email" type="email" required maxlength="254" placeholder="E-Mail-Adresse"><button>Einladung erstellen</button></form>
+<div role="alert" id="message"></div>
+<aside hidden><b id="recipient"></b><input aria-label="Persönlicher Link" readonly onclick="this.select()"><button>Link kopieren</button><button>Schließen</button></aside>
+<h2>Konten</h2><section></section>
+<script>
+const $=s=>document.querySelector(s), form=$("form"), box=$("aside"), link=$("aside input")
+async function load(){
+ const res=await fetch("/accounts",{cache:"no-store"})
+ if(!res.ok)throw Error("Konten nicht erreichbar.")
+ const rows=await res.json(), list=$("section")
+ list.textContent=rows.length?"":"Noch keine Konten angelegt."
+ for(const r of rows){
+ const card=document.createElement("article")
+ function text(tag,line){const el=document.createElement(tag);el.textContent=line;card.append(el);return el}
+ text("b",r.name+" · "+r.email)
+ text("p",[(r.disabled?"Gesperrt":r.active?"Aktiv":"Noch nicht aktiviert"),r.sessions+" Sitzungen",r.last_login?"Zuletzt angemeldet am "+new Date(r.last_login).toLocaleString("de-DE"):"",r.expires?(new Date(r.expires)<new Date()?"Link abgelaufen":"Link gültig bis "+new Date(r.expires).toLocaleString("de-DE")):""].filter(Boolean).join(" · "))
+ function action(label,act){const button=text("button",label); button.dataset.action=act; button.onclick=()=>manage(act,r)}
+ if(!r.disabled)action(r.active?"Passwort-Link erstellen":"Neue Einladung","link")
+ if(r.expires)action("Link widerrufen","revoke")
+ action("Bearbeiten","edit")
+ if(r.sessions)action("Alle abmelden","logout")
+ action(r.disabled?"Freigeben":"Sperren",r.disabled?"enable":"disable")
+ if(r.disabled||!r.active)action("Löschen","delete")
+ list.append(card)
+ }}
+let busy=false
+async function manage(action,{id,name,email}){
+ if(busy)return
+ if(action==="edit"){
+ name=prompt("Name ändern. Die Änderung beendet alle Sitzungen und widerruft offene Links.",name)
+ if(!name)return
+ email=prompt("E-Mail-Adresse",email)
+ if(!email)return
+ }
+ if(action==="delete"&&prompt("Alle Daten dieses Kontos endgültig löschen? Gib zur Bestätigung "+email+" ein.")!==email)return
+ if(["disable","logout","link","revoke"].includes(action)&&!confirm(({disable:"Konto sperren und alle Sitzungen beenden",logout:"Alle Sitzungen beenden",link:"Neuen Link erstellen und bisherige Links widerrufen",revoke:"Link ungültig machen"})[action]+" für "+email+"?"))return
+ busy=true;box.hidden=true;link.value="";$("#message").textContent=""
+ try{
+ const res=await fetch("/accounts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,id,name,email})})
+ if(res.status>=500)throw Error("Vorgang fehlgeschlagen. Bitte erneut versuchen.")
+ const data=await res.json()
+ if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Eingaben prüfen.")
+ if(data.link){box.hidden=false;link.value=data.link;$("#recipient").textContent=email+" · Einmalig gültig für "+(data.link.includes("#reset=")?"eine Stunde":"72 Stunden");$("aside button").textContent="Link kopieren";link.select()}
+ if(action==="invite")form.reset()
+ await load()
+ }catch(e){$("#message").textContent=e.message}finally{busy=false}
+}
+form.onsubmit=e=>{e.preventDefault();manage("invite",Object.fromEntries(new FormData(form)))}
+$("aside button").onclick=async e=>{const btn=e.target;try{await navigator.clipboard.writeText(link.value);btn.textContent="Kopiert"}catch{link.select();btn.textContent="Bitte manuell kopieren"}}
+$("aside button:last-child").onclick=()=>{box.hidden=true;link.value=""}
+load().catch(e=>$("#message").textContent=e.message)
+</script></html>

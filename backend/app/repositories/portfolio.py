@@ -35,6 +35,7 @@ class PortfolioPositionRow:
     current_price_source: str = ""
     position_id: str = ""
     current_price_currency: str = ""
+    current_price_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -251,7 +252,7 @@ def list_open_positions() -> list[PortfolioPositionRow]:
     try:
         with SessionLocal() as db:
             latest_price = (
-                select(func.jsonb_build_object("close", PriceBar.close, "source", PriceBar.source, "currency", PriceBar.quote_currency))
+                select(func.jsonb_build_object("close", PriceBar.close, "source", PriceBar.source, "currency", PriceBar.quote_currency, "date", PriceBar.date))
                 .where(
                     PriceBar.instrument_id == Position.instrument_id,
                     PriceBar.close.is_not(None),
@@ -290,6 +291,7 @@ def list_open_positions() -> list[PortfolioPositionRow]:
                         current_price_source=current_price_source,
                         position_id=position.id,
                         current_price_currency=_quote_unit(quote["source"], quote.get("currency"), position.currency) if quote else position.currency,
+                        current_price_date=_market_quote_date(latest_close, quote["source"], quote.get("date")) if quote else None,
                     )
                 )
             return rows
@@ -327,9 +329,9 @@ def _list_open_positions_without_stop_price_column() -> list[PortfolioPositionRo
                 latest_price = None
                 if instrument is not None:
                     latest_price = db.scalars(
-                        select(PriceBar.close)
+                        select(PriceBar)
                         .where(PriceBar.instrument_id == instrument.id, PriceBar.close.is_not(None))
-                        .order_by(PriceBar.date.desc())
+                        .order_by(PriceBar.date.desc(), (PriceBar.source != "portfolio_import").desc(), PriceBar.fetched_at.desc().nulls_last(), PriceBar.id.desc())
                         .limit(1)
                     ).first()
 
@@ -341,7 +343,7 @@ def _list_open_positions_without_stop_price_column() -> list[PortfolioPositionRo
                         name=(instrument.name if instrument and instrument.name else ticker),
                         shares=_float_or_zero(position.get("shares")),
                         entry_price=entry_price,
-                        current_price=float(latest_price or entry_price),
+                        current_price=float(latest_price.close if latest_price is not None else entry_price),
                         currency=str(position.get("currency") or "EUR"),
                         buy_date=_as_date(position.get("buy_date")),
                         pivot_tag=_as_date(position.get("pivot_tag")),
@@ -351,6 +353,8 @@ def _list_open_positions_without_stop_price_column() -> list[PortfolioPositionRo
                         account=str(position.get("account") or ""),
                         note=str(position.get("note") or ""),
                         current_price_source=current_price_source,
+                        current_price_date=_market_quote_date(latest_price.close, latest_price.source, latest_price.date) if latest_price is not None else None,
+                        current_price_currency=_quote_unit(latest_price.source, latest_price.quote_currency, str(position.get("currency") or "EUR")) if latest_price is not None else "",
                         position_id=position.id,
                     )
                 )
@@ -444,7 +448,7 @@ def upsert_position(write: PortfolioPositionWrite) -> PortfolioPositionRow:
         raise PortfolioRepositoryUnavailable(str(exc)) from exc
 
 
-def update_position_stop_price(ticker: str, stop_price: float | None) -> PortfolioPositionRow:
+def update_position_stop_price(ticker: str, stop_price: float | None, currency: str | None = None) -> PortfolioPositionRow:
     clean = ticker.strip().upper()
     if not clean:
         raise PortfolioRepositoryUnavailable("Ticker must not be empty")
@@ -456,6 +460,9 @@ def update_position_stop_price(ticker: str, stop_price: float | None) -> Portfol
             ).first()
             if position is None:
                 raise PortfolioRepositoryUnavailable(f"Offene Position {clean} wurde nicht gefunden.")
+            unit = "USD" if "trade republic" in (position.broker or "").lower() else position.currency
+            if currency and currency.upper() != unit.upper():
+                raise ValueError(f"Stopp für {clean} muss in {unit} angegeben werden.")
             position.stop_price = stop_price
             position.stop_pct = None
             db.commit()
@@ -553,6 +560,17 @@ def sell_position(write: PortfolioSellWrite) -> tuple[PortfolioPositionRow | Non
             transaction_row = _transaction_to_row(transaction)
             db.commit()
             return remaining_row, transaction_row
+    except SQLAlchemyError as exc:
+        raise PortfolioRepositoryUnavailable(str(exc)) from exc
+
+
+def day_bookings(since: date) -> tuple[list[PortfolioTransactionRow], list[PortfolioCashFlowRow]]:
+    """Read the entire comparison window without the history UI's page limit."""
+    try:
+        with SessionLocal() as db:
+            trades = db.scalars(select(Transaction).where(Transaction.date >= since))
+            flows = db.scalars(select(CashFlow).where(CashFlow.date >= since))
+            return ([_transaction_to_row(row) for row in trades], [_cash_flow_to_row(row) for row in flows])
     except SQLAlchemyError as exc:
         raise PortfolioRepositoryUnavailable(str(exc)) from exc
 
@@ -856,6 +874,7 @@ def _position_to_row(db, position: Position) -> PortfolioPositionRow:
         note=position.note or "",
         current_price_source=current_price_source,
         current_price_currency=_quote_unit(latest_price.source, latest_price.quote_currency, position.currency) if latest_price is not None else position.currency,
+        current_price_date=_market_quote_date(latest_price.close, latest_price.source, latest_price.date) if latest_price is not None else None,
         position_id=position.id,
     )
 
@@ -889,6 +908,15 @@ def _as_date(value: object) -> date | None:
     if isinstance(value, date):
         return value
     return None
+
+
+def _market_quote_date(close: object, source: str, value: object) -> date | None:
+    price = _float_or_zero(close)
+    if source == "portfolio_import" or not math.isfinite(price) or price <= 0:
+        return None
+    if isinstance(value, str):
+        return date.fromisoformat(value)
+    return _as_date(value)
 
 
 def _is_missing_stop_price_column(exc: BaseException) -> bool:

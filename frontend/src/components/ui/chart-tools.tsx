@@ -1,4 +1,5 @@
 "use client";
+import { storageKey } from "@/lib/member-storage";
 import { useEffect, useState } from "react";
 import { createBookingId } from "@/lib/booking-id";
 import type { ChartLevel } from "./line-chart-card";
@@ -33,13 +34,14 @@ function decode(raw: string | null): Preferences {
     return defaults;
   }
 }
-export function useChartPreferences(key: string) {
+export function useChartPreferences(key: string | null) {
   const [value, setValue] = useState(defaults),
     [loadedKey, setLoadedKey] = useState("");
   useEffect(() => {
+    if (key === null) return;
     let next = defaults;
     try {
-      next = decode(localStorage.getItem(`chart-preferences:${key}`));
+      next = decode(localStorage.getItem(storageKey(`chart-preferences:${key}`)));
     } catch {
       /* Browser storage is optional. */
     }
@@ -49,9 +51,10 @@ export function useChartPreferences(key: string) {
     setLoadedKey(key);
   }, [key]);
   function update(next: Preferences) {
+    if (key === null) return;
     setValue(next);
     try {
-      localStorage.setItem(`chart-preferences:${key}`, JSON.stringify(next));
+      localStorage.setItem(storageKey(`chart-preferences:${key}`), JSON.stringify(next));
     } catch {
       /* The current chart remains editable. */
     }
@@ -79,7 +82,7 @@ export function ChartTools({
   function load() {
     try {
       const raw = JSON.parse(
-        localStorage.getItem("chart-templates:v1") || "[]",
+        localStorage.getItem(storageKey("chart-templates:v1")) || "[]",
       );
       setTemplates(
         Array.isArray(raw)
@@ -218,7 +221,7 @@ export function ChartTools({
               ].slice(-20);
               try {
                 localStorage.setItem(
-                  "chart-templates:v1",
+                  storageKey("chart-templates:v1"),
                   JSON.stringify(next),
                 );
                 setTemplates(next);

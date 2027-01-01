@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import urllib.parse
 import urllib.request
@@ -84,16 +85,24 @@ def _send_pushover_message(
     message: str,
     title: str = "boerse-dashboard-web",
     priority: int = 0,
+    symbol: str = "info",
 ) -> dict:
-    data = urllib.parse.urlencode(
-        {
-            "token": app_token,
-            "user": user_key,
-            "title": title,
-            "message": message,
-            "priority": max(-2, min(1, int(priority))),
-        }
-    ).encode("utf-8")
+    from app.services.notification_symbols import symbol_attachment
+
+    fields = {
+        "token": app_token,
+        "user": user_key,
+        "title": title,
+        "message": message,
+        "priority": max(-2, min(1, int(priority))),
+    }
+    attachment = symbol_attachment(symbol)
+    if attachment:
+        fields.update(
+            attachment_base64=base64.b64encode(attachment).decode("ascii"),
+            attachment_type="image/png",
+        )
+    data = urllib.parse.urlencode(fields).encode("utf-8")
     request = urllib.request.Request(
         PUSHOVER_API_URL,
         data=data,

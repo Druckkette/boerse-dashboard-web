@@ -93,7 +93,37 @@ def refresh_portfolio_curve_prices() -> dict:
                 result["listed"].extend(refresh_price_cache_for_symbols(batch, range_key="1y", incremental=incremental,
                     timeout=20, batch_size=25))
         if issuers:
-            _refresh_issuers(sorted(issuers), today, result)
+            from app.services.portfolio import get_portfolio_curve
+            from app.services.market_calendar import completed_us_market_session
+            cutoff = completed_us_market_session().date
+            curve = get_portfolio_curve(model="execution_history", start_date=date(today.year, 1, 1))
+            gaps = {key for point in curve.points if point.date <= cutoff.isoformat()
+                    for key in point.missing_instruments}
+            # Open products still need a fresh issuer quote.
+            active = set()
+            for row in sorted(transactions, key=lambda x: x.date):
+                if row.isin in issuers and row.transaction_type.lower() in {"buy", "transfer_in"}:
+                    active.add(row.isin)
+                if row.transaction_type.lower() in {"expiration", "warrant_exercise", "delisted"}:
+                    active.discard(row.isin)
+            balances = defaultdict(float)
+            from app.services.portfolio import _signed_share_delta
+            for row in sorted(transactions, key=lambda x: x.date):
+                if row.isin in active:
+                    balances[row.isin] += _signed_share_delta(row.transaction_type.lower(), row.shares)
+            needed = issuers & (gaps | {k for k, v in balances.items() if v > 1e-9})
+            closed = needed - {k for k, v in balances.items() if v > 1e-9}
+            meta = prices.list_instrument_metadata(closed)
+            for key in closed:
+                retry = meta.get(key, {}).get("archive_retry_date", "")
+                if retry and retry > today.isoformat():
+                    needed.discard(key)
+                    result["errors"].append(f"{key} · Historische Kurslücke, erneuter Abruf am {retry}")
+            if needed:
+                _refresh_issuers(sorted(needed), today, result)
+                for key in closed & needed:
+                    if any(err.startswith(key + ":") for err in result["errors"]):
+                        prices.save_instrument_metadata(key, {"archive_retry_date": (today+timedelta(days=7)).isoformat()}, create_issuer=True)
         result["ok"] = not result["errors"] and all(item.get("ok") for item in result["listed"])
     except Exception as exc:
         result["ok"] = False
